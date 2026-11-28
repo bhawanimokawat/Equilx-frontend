@@ -1,3 +1,4 @@
+
 import React, {
   useCallback,
   useContext,
@@ -9,7 +10,7 @@ import React, {
 import Sidebar from "./Sidebar.jsx";
 import Navbar from "./Navbar";
 
-import  AuthContext  from "../../context/AuthContext";
+import AuthContext from "../../context/AuthContext";
 import trainerService from "../../services/insitute/trainerService";
 
 import {
@@ -23,7 +24,6 @@ import {
   ChevronLeft,
   ChevronRight,
   MoreVertical,
-  ArrowUpRight,
   X,
   Eye,
   UserPlus,
@@ -50,6 +50,7 @@ const STATUS_LABELS = {
 
 function getErrorMessage(error) {
   return (
+    error?.response?.data?.error?.message ||
     error?.response?.data?.message ||
     error?.message ||
     "Something went wrong. Please try again."
@@ -160,14 +161,24 @@ function TrainerAvatar({ trainer, index, size = "h-9 w-9" }) {
 }
 
 function InviteTrainerModal({ onClose, onInvite, submitting }) {
-  const [userId, setUserId] = useState("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
 
   const submit = async (event) => {
     event.preventDefault();
 
-    if (!userId.trim()) return;
+    const trainer = {
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      phone: phone.trim(),
+    };
 
-    await onInvite(userId.trim());
+    if (!trainer.name || !trainer.email || !trainer.phone) {
+      return;
+    }
+
+    await onInvite(trainer);
   };
 
   return (
@@ -179,11 +190,11 @@ function InviteTrainerModal({ onClose, onInvite, submitting }) {
         <div className="mb-5 flex items-start justify-between">
           <div>
             <h2 className="text-xl font-bold text-[#10265F] dark:text-white">
-              Add Trainer
+              Invite Trainer
             </h2>
 
             <p className="mt-1 text-sm text-slate-500 dark:text-[#B0A5BD]">
-              Add an existing user to your institute as a trainer.
+              Send an invitation to a new trainer to join your institute.
             </p>
           </div>
 
@@ -198,29 +209,80 @@ function InviteTrainerModal({ onClose, onInvite, submitting }) {
           </button>
         </div>
 
-        <div>
-          <label
-            htmlFor="trainer-user-id"
-            className="mb-1.5 block text-sm font-medium text-[#10265F] dark:text-slate-200"
-          >
-            Existing User ID
-          </label>
+        <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="trainer-name"
+              className="mb-1.5 block text-sm font-medium text-[#10265F] dark:text-slate-200"
+            >
+              Trainer Name
+            </label>
 
-          <input
-            id="trainer-user-id"
-            name="userId"
-            type="text"
-            required
-            value={userId}
-            onChange={(event) => setUserId(event.target.value)}
-            placeholder="Enter existing user's UUID"
-            className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-pink-400 dark:border-[#3B3441] dark:bg-[#19171E] dark:text-white dark:placeholder:text-[#91899B]"
-          />
+            <input
+              id="trainer-name"
+              name="name"
+              type="text"
+              required
+              minLength={1}
+              maxLength={120}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Enter trainer's full name"
+              autoComplete="name"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-pink-400 dark:border-[#3B3441] dark:bg-[#19171E] dark:text-white dark:placeholder:text-[#91899B]"
+            />
+          </div>
 
-          <p className="mt-2 text-xs text-slate-400 dark:text-[#91899B]">
-            The user must already have an account on Equilx. This action
-            creates a TRAINER membership; it does not send an email invitation.
-          </p>
+          <div>
+            <label
+              htmlFor="trainer-email"
+              className="mb-1.5 block text-sm font-medium text-[#10265F] dark:text-slate-200"
+            >
+              Email Address
+            </label>
+
+            <input
+              id="trainer-email"
+              name="email"
+              type="email"
+              required
+              maxLength={254}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="trainer@example.com"
+              autoComplete="email"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-pink-400 dark:border-[#3B3441] dark:bg-[#19171E] dark:text-white dark:placeholder:text-[#91899B]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="trainer-phone"
+              className="mb-1.5 block text-sm font-medium text-[#10265F] dark:text-slate-200"
+            >
+              Mobile Number
+            </label>
+
+            <input
+              id="trainer-phone"
+              name="phone"
+              type="tel"
+              required
+              minLength={7}
+              maxLength={20}
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="+91 9876543210"
+              autoComplete="tel"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-pink-400 dark:border-[#3B3441] dark:bg-[#19171E] dark:text-white dark:placeholder:text-[#91899B]"
+            />
+          </div>
+
+          <div className="rounded-xl bg-blue-50 p-3 text-xs leading-5 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
+            An invitation email will be sent to the trainer. They can use the
+            secure invitation link to create their account and set their
+            password. The invitation expires after 7 days.
+          </div>
         </div>
 
         <div className="mt-6 flex justify-end gap-3">
@@ -235,18 +297,23 @@ function InviteTrainerModal({ onClose, onInvite, submitting }) {
 
           <button
             type="submit"
-            disabled={submitting || !userId.trim()}
+            disabled={
+              submitting ||
+              !name.trim() ||
+              !email.trim() ||
+              !phone.trim()
+            }
             className="flex items-center gap-2 rounded-xl bg-[#FF2454] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? (
               <>
                 <RefreshCw size={15} className="animate-spin" />
-                Adding...
+                Sending...
               </>
             ) : (
               <>
                 <UserPlus size={16} />
-                Add Trainer
+                Send Invitation
               </>
             )}
           </button>
@@ -405,8 +472,8 @@ export default function Trainers() {
     (trainer) => trainer.status === "PENDING_APPROVAL"
   ).length;
 
-  // Add an existing user as an institute trainer.
-  const addTrainer = async (userId) => {
+  // Send a trainer invitation.
+  const addTrainer = async (trainer) => {
     if (!instituteId) {
       showNotice("Institute information is unavailable.", "error");
       return;
@@ -415,14 +482,16 @@ export default function Trainers() {
     setSubmitting(true);
 
     try {
-      await trainerService.createTrainer(instituteId, userId);
+      await trainerService.inviteTrainer(instituteId, trainer);
 
       setShowModal(false);
       setSearch("");
       setStatus("All Trainers");
       setPage(1);
 
-      showNotice("Trainer membership created successfully.");
+      showNotice(
+        "Trainer invitation sent successfully. The trainer can now check their email to set up their account."
+      );
 
       await fetchTrainers({ showLoader: false });
     } catch (error) {

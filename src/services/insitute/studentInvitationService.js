@@ -1,9 +1,10 @@
+
 import axiosInstance from "../../api/axiosInstance";
 
 const studentInvitationService = {
   async getInvitations(instituteId, params = {}) {
     const response = await axiosInstance.get(
-      `/${instituteId}/student-invitations`,
+      `/institutes/${instituteId}/student-invitations`,
       {
         params: {
           page: params.page || 1,
@@ -18,7 +19,7 @@ const studentInvitationService = {
 
   async createInvitation(instituteId, student) {
     const response = await axiosInstance.post(
-      `/${instituteId}/student-invitations`,
+      `/institutes/${instituteId}/student-invitations`,
       student
     );
 
@@ -27,7 +28,7 @@ const studentInvitationService = {
 
   async createBulkInvitations(instituteId, students) {
     const response = await axiosInstance.post(
-      `/${instituteId}/student-invitations/bulk`,
+      `/institutes/${instituteId}/student-invitations/bulk`,
       { students }
     );
 
@@ -36,7 +37,7 @@ const studentInvitationService = {
 
   async resendInvitation(instituteId, invitationId) {
     const response = await axiosInstance.post(
-      `/${instituteId}/student-invitations/${invitationId}/resend`
+      `/institutes/${instituteId}/student-invitations/${invitationId}/resend`
     );
 
     return response.data;
@@ -44,7 +45,7 @@ const studentInvitationService = {
 
   async cancelInvitation(instituteId, invitationId) {
     const response = await axiosInstance.patch(
-      `/${instituteId}/student-invitations/${invitationId}/cancel`
+      `/institutes/${instituteId}/student-invitations/${invitationId}/cancel`
     );
 
     return response.data;
@@ -52,7 +53,7 @@ const studentInvitationService = {
 
   async approveInvitation(instituteId, invitationId) {
     const response = await axiosInstance.patch(
-      `/${instituteId}/student-invitations/${invitationId}/approve`
+      `/institutes/${instituteId}/student-invitations/${invitationId}/approve`
     );
 
     return response.data;
@@ -60,7 +61,17 @@ const studentInvitationService = {
 
   async rejectInvitation(instituteId, invitationId) {
     const response = await axiosInstance.patch(
-      `/${instituteId}/student-invitations/${invitationId}/reject`
+      `/institutes/${instituteId}/student-invitations/${invitationId}/reject`
+    );
+
+    return response.data;
+  },
+
+  // Public: create a student account using an invitation token.
+  async setupStudentAccount({ token, password }) {
+    const response = await axiosInstance.post(
+      "/student-invitations/setup-account",
+      { token, password }
     );
 
     return response.data;

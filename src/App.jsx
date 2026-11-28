@@ -19,19 +19,21 @@ import VerifyOTP from "./pages/auth/VerifyOTP";
 import ForgotPassword from "./pages/auth/ForgotPassword";
 import ResetPassword from "./pages/auth/ResetPassword";
 import VerifyLoginOtp from "./pages/auth/VerifyLoginOtp";
-
+import AcceptInvitation from "./pages/auth/AcceptInvitation";
+import AcceptTrainerInvitation from "./pages/auth/AcceptTrainerInvitation";
 // Student Pages
 import Dashboard from "./pages/student/Dashboard";
 import PracticePage from "./pages/student/PracticePage";
 import MockTestsPage from "./pages/student/MockTestsPage";
-import MockTestAttemptPage from "./pages/student/MockTestAttemptPage";
 import StudyResourcesPage from "./pages/student/StudyResourcesPage";
 import MyProgressPage from "./pages/student/MyProgressPage";
 import AIFeedbackPage from "./pages/student/AIFeedbackPage";
 import LiveSpeakingPage from "./pages/student/LiveSpeakingPage";
-import ChatPage from "./pages/student/ChatPage";
+//import ChatPage from "./pages/student/ChatPage";
 import SubscriptionPlansPage from "./pages/student/SubscriptionPlansPage";
 import SettingsPage from "./pages/student/SettingsPage";
+import ChatPage from "./pages/chat/Chatpage";
+import ExamPage from "./pages/exam/ExamPage";
 
 // Institute Pages
 import InstituteDashboardPage from "./pages/institute/Dashboard";
@@ -44,10 +46,11 @@ import CRM from "./pages/institute/CRM";
 import StudyResources from "./pages/institute/StudyResources";
 import Billing from "./pages/institute/Billing";
 import InstituteSettings from "./pages/institute/Settings";
+import BatchDetails from "./pages/institute/BatchDetails";
 
 // Super Admin Pages
 import SuperAdminDashboard from "./pages/superadmin/SuperAdminDashboard";
-import CambridgeContentManager from "./pages/superadmin/CambridgeContentManager";
+//import CambridgeContentManager from "./pages/superadmin/CambridgeContentManager";
 import StudyMaterialCMS from "./pages/superadmin/StudyMaterialCMS";
 import UserInstituteManagement from "./pages/superadmin/UserInstituteManagement";
 import PlansPaymentsRefunds from "./pages/superadmin/PlansPaymentsRefunds";
@@ -55,6 +58,7 @@ import AISettingsUsage from "./pages/superadmin/AISettingsUsage";
 import SystemHealth from "./pages/superadmin/SystemHealth";
 import AuditLogs from "./pages/superadmin/AuditLogs";
 import SuperAdminSettings from "./pages/superadmin/SuperAdminSettings";
+import CambridgeContentManager from "./pages/superadmin/cms/CambridgeContentManager";
 
 // Trainer Pages
 import TrainerDashboard from "./pages/trainer/TrainerDashboard";
@@ -116,6 +120,8 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/verify-login-otp" element={<VerifyLoginOtp />} />
+        <Route path="/accept-invitation" element={<AcceptInvitation />} />
+        <Route path="/accept-trainer-invitation" element={<AcceptTrainerInvitation />} />
 
         {/* Redirects (old URLs keep working) */}
         {REDIRECTS.map(([from, to]) => (
@@ -131,17 +137,23 @@ export default function App() {
           <Route path="/student/dashboard" element={<Dashboard />} />
           <Route path="/student/practice" element={<PracticePage />} />
           <Route path="/student/mock-tests" element={<MockTestsPage />} />
-          <Route
-            path="/student/mock-test/attempt/:attemptId"
-            element={<MockTestAttemptPage />}
-          />
           <Route path="/student/study-resources" element={<StudyResourcesPage />} />
           <Route path="/student/progress" element={<MyProgressPage />} />
           <Route path="/student/ai-feedback" element={<AIFeedbackPage />} />
           <Route path="/student/live-speaking" element={<LiveSpeakingPage />} />
-          <Route path="/student/chat" element={<ChatPage />} />
+          <Route path="/institute/chat" element={<ChatPage />} />
           <Route path="/student/plan" element={<SubscriptionPlansPage />} />
           <Route path="/student/settings" element={<SettingsPage />} />
+          {/* Practice and Mock Test Exam Runner */}
+          <Route
+            path="/practice/attempt/:attemptId"
+            element={<ExamPage />}
+          />
+
+          <Route
+            path="/student/mock-test/attempt/:attemptId"
+            element={<ExamPage />}
+          />
         </Route>
 
         {/* Institute Portal */}
@@ -150,21 +162,23 @@ export default function App() {
           <Route path="/institute/students" element={<Students />} />
           <Route path="/institute/trainers" element={<Trainers />} />
           <Route path="/institute/batches" element={<Batches />} />
+          <Route path="/institute/batches/:batchId" element={<BatchDetails />} />
           <Route path="/institute/assignments" element={<Assignments />} />
           <Route path="/institute/reports" element={<ReportsAnalytics />} />
           <Route path="/institute/crm" element={<CRM />} />
           <Route path="/institute/study-resources" element={<StudyResources />} />
           <Route path="/institute/billing" element={<Billing />} />
           <Route path="/institute/settings" element={<InstituteSettings />} />
+
+
+
+
         </Route>
 
         {/* Super Admin Portal */}
         <Route element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} />}>
           <Route path="/superadmin/dashboard" element={<SuperAdminDashboard />} />
-          <Route
-            path="/superadmin/cambridge-content"
-            element={<CambridgeContentManager />}
-          />
+
           <Route path="/superadmin/study-materials" element={<StudyMaterialCMS />} />
           <Route
             path="/superadmin/users-institutes"
@@ -178,6 +192,8 @@ export default function App() {
           <Route path="/superadmin/system-health" element={<SystemHealth />} />
           <Route path="/superadmin/audit-logs" element={<AuditLogs />} />
           <Route path="/superadmin/settings" element={<SuperAdminSettings />} />
+          <Route path="/superadmin/cambridge-content" element={<CambridgeContentManager />} />
+
         </Route>
 
         {/* Trainer Portal */}
@@ -191,6 +207,7 @@ export default function App() {
           <Route path="/trainer/live-speaking" element={<LiveSpeakingTest />} />
           <Route path="/trainer/messaging" element={<Messaging />} />
           <Route path="/trainer/leads" element={<LeadsCRM />} />
+
         </Route>
 
         {/* Unknown Routes */}

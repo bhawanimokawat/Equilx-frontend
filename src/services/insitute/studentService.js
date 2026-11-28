@@ -1,9 +1,10 @@
+
 import axiosInstance from "../../api/axiosInstance";
 
 const studentService = {
   async getStudents(instituteId, params = {}) {
     const response = await axiosInstance.get(
-      `/${instituteId}/memberships`,
+      `/institutes/${instituteId}/memberships`,
       {
         params: {
           role: "INSTITUTE_STUDENT",
@@ -19,7 +20,7 @@ const studentService = {
 
   async getStudentById(instituteId, membershipId) {
     const response = await axiosInstance.get(
-      `/${instituteId}/memberships/${membershipId}`
+      `/institutes/${instituteId}/memberships/${membershipId}`
     );
 
     return response.data;
@@ -27,7 +28,7 @@ const studentService = {
 
   async updateStudentStatus(instituteId, membershipId, status) {
     const response = await axiosInstance.patch(
-      `/${instituteId}/memberships/${membershipId}`,
+      `/institutes/${instituteId}/memberships/${membershipId}`,
       { status }
     );
 

@@ -1,109 +1,41 @@
-import React, { useMemo, useRef, useState } from "react";
 
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Search,
   Plus,
   Upload,
   FileText,
-  FileAudio,
-  FileVideo,
-  FileImage,
   Download,
   Eye,
   Pencil,
-  Trash2,
+  Archive,
   X,
   BookOpen,
   CheckCircle2,
   Clock3,
   Filter,
-  MoreVertical,
-  FolderOpen,
-  File,
-  ChevronDown,
   RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  AlertCircle,
+  Loader2,
+  FolderOpen,
+  FileUp,
+  Lock,
 } from "lucide-react";
 
 import Sidebar from "./Sidebar.jsx";
 import Navbar from "./Navbar.jsx";
+import studyMaterialService from "../../services/super-admin/studyMaterialService";
 
-const initialMaterials = [
-  {
-    id: 1,
-    title: "IELTS Academic Writing Task 1 Guide",
-    description: "A guide to charts, graphs, maps and process diagrams.",
-    category: "Writing",
-    level: "Intermediate",
-    type: "PDF",
-    size: "2.4 MB",
-    status: "Published",
-    updated: "26 Oct 2026",
-    fileName: "writing-task-1-guide.pdf",
-  },
-  {
-    id: 2,
-    title: "Listening Practice: Daily Conversations",
-    description: "Listening exercises with practice questions.",
-    category: "Listening",
-    level: "Beginner",
-    type: "Audio",
-    size: "8.1 MB",
-    status: "Published",
-    updated: "25 Oct 2026",
-    fileName: "listening-practice.mp3",
-  },
-  {
-    id: 3,
-    title: "Academic Reading Vocabulary",
-    description: "Common academic words with examples and meanings.",
-    category: "Reading",
-    level: "Intermediate",
-    type: "PDF",
-    size: "1.8 MB",
-    status: "Draft",
-    updated: "24 Oct 2026",
-    fileName: "academic-vocabulary.pdf",
-  },
-  {
-    id: 4,
-    title: "Speaking Part 2: Cue Card Practice",
-    description: "Cue card topics with useful answer structures.",
-    category: "Speaking",
-    level: "Advanced",
-    type: "Document",
-    size: "940 KB",
-    status: "Published",
-    updated: "23 Oct 2026",
-    fileName: "speaking-cue-cards.docx",
-  },
-  {
-    id: 5,
-    title: "IELTS Grammar Essentials",
-    description: "Grammar concepts for improving IELTS responses.",
-    category: "Grammar",
-    level: "Beginner",
-    type: "PDF",
-    size: "3.2 MB",
-    status: "Draft",
-    updated: "22 Oct 2026",
-    fileName: "grammar-essentials.pdf",
-  },
-  {
-    id: 6,
-    title: "Writing Task 2 Essay Structure",
-    description: "Essay planning, paragraph structure and examples.",
-    category: "Writing",
-    level: "Advanced",
-    type: "Video",
-    size: "45 MB",
-    status: "Published",
-    updated: "21 Oct 2026",
-    fileName: "essay-structure.mp4",
-  },
-];
+// =====================================================
+// CONSTANTS
+// =====================================================
 
-const categories = [
-  "All Categories",
+const PAGE_SIZE = 12;
+const MAX_FILE_SIZE = 25 * 1024 * 1024;
+
+const CATEGORIES = [
   "Listening",
   "Reading",
   "Writing",
@@ -113,117 +45,317 @@ const categories = [
   "General English",
 ];
 
-const emptyForm = {
+const LEVELS = [
+  "Beginner",
+  "Intermediate",
+  "Advanced",
+];
+
+const EMPTY_FORM = {
   title: "",
   description: "",
-  category: "Writing",
-  level: "Intermediate",
-  type: "PDF",
-  status: "Draft",
+  category: "General English",
+  level: "Beginner",
+  allowDownload: true,
 };
 
-function getFileIcon(type) {
-  if (type === "Audio") return FileAudio;
-  if (type === "Video") return FileVideo;
-  if (type === "Image") return FileImage;
-  if (type === "Document") return FileText;
-  return File;
-}
+// =====================================================
+// HELPERS
+// =====================================================
 
-function formatSize(bytes) {
+const getErrorMessage = (error) => {
+  return (
+    error?.message ||
+    error?.response?.data?.message ||
+    "Something went wrong. Please try again."
+  );
+};
+
+const formatSize = (bytes) => {
+  if (!bytes || bytes <= 0) return "Not uploaded";
+
   if (bytes < 1024 * 1024) {
-    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${(bytes / 1024).toFixed(1)} KB`;
   }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
+
+const formatDate = (date) => {
+  if (!date) return "—";
+
+  const parsedDate = new Date(date);
+
+  if (Number.isNaN(parsedDate.getTime())) return "—";
+
+  return parsedDate.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+const normalizeStatus = (status) => {
+  return String(status || "DRAFT").toUpperCase();
+};
+
+const getStatusLabel = (status) => {
+  const normalized = normalizeStatus(status);
+
+  if (normalized === "PUBLISHED") return "Published";
+  if (normalized === "ARCHIVED") return "Archived";
+
+  return "Draft";
+};
+
+const getStatusClasses = (status) => {
+  const normalized = normalizeStatus(status);
+
+  if (normalized === "PUBLISHED") {
+    return "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400";
+  }
+
+  if (normalized === "ARCHIVED") {
+    return "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300";
+  }
+
+  return "bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400";
+};
+
+const extractMaterial = (response) => {
+  return response?.data?.material || response?.material || null;
+};
+
+const extractList = (response) => {
+  const data = response?.data || {};
+
+  return {
+    materials: Array.isArray(data.materials) ? data.materials : [],
+    pagination: data.pagination || {
+      page: 1,
+      limit: PAGE_SIZE,
+      total: 0,
+      totalPages: 1,
+    },
+  };
+};
+
+// =====================================================
+// MAIN COMPONENT
+// =====================================================
 
 export default function StudyMaterialCMS() {
-  const [materials, setMaterials] = useState(initialMaterials);
+  // ---------------------------------------------------
+  // STATE
+  // ---------------------------------------------------
+
+  const [materials, setMaterials] = useState([]);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+  });
+
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All Categories");
-  const [status, setStatus] = useState("All Status");
-  const [type, setType] = useState("All Types");
-  const [showModal, setShowModal] = useState(false);
-  const [showPreview, setShowPreview] = useState(null);
-  const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState(emptyForm);
-  const [selectedFile, setSelectedFile] = useState(null);
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+
+  const [page, setPage] = useState(1);
+
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [actionId, setActionId] = useState(null);
+
+  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const fileInputRef = useRef(null);
 
-  const filteredMaterials = useMemo(() => {
-    const term = search.toLowerCase().trim();
+  const [showForm, setShowForm] = useState(false);
+  const [editingMaterial, setEditingMaterial] = useState(null);
 
-    return materials.filter((item) => {
-      const matchesSearch =
-        item.title.toLowerCase().includes(term) ||
-        item.description.toLowerCase().includes(term) ||
-        item.category.toLowerCase().includes(term);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [publishAfterSave, setPublishAfterSave] = useState(false);
 
-      const matchesCategory =
-        category === "All Categories" || item.category === category;
+  const [previewMaterial, setPreviewMaterial] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [previewLoading, setPreviewLoading] = useState(false);
 
-      const matchesStatus =
-        status === "All Status" || item.status === status;
+  // ---------------------------------------------------
+  // FETCH MATERIALS
+  // ---------------------------------------------------
 
-      const matchesType = type === "All Types" || item.type === type;
+  const fetchMaterials = useCallback(
+    async ({ showRefresh = false } = {}) => {
+      try {
+        setError("");
 
-      return (
-        matchesSearch && matchesCategory && matchesStatus && matchesType
-      );
-    });
-  }, [materials, search, category, status, type]);
+        if (showRefresh) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
 
-  const publishedCount = materials.filter(
-    (item) => item.status === "Published"
-  ).length;
+        const response = await studyMaterialService.getAdminMaterials({
+          page,
+          limit: PAGE_SIZE,
+          search: search || undefined,
+          category: categoryFilter || undefined,
+          status: statusFilter,
+          sort: "newest",
+        });
 
-  const draftCount = materials.filter(
-    (item) => item.status === "Draft"
-  ).length;
+        const result = extractList(response);
+
+        setMaterials(result.materials);
+        setPagination(result.pagination);
+      } catch (err) {
+        setError(getErrorMessage(err));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [page, search, categoryFilter, statusFilter]
+  );
+
+  useEffect(() => {
+    fetchMaterials();
+  }, [fetchMaterials]);
+
+  // ---------------------------------------------------
+  // SEARCH
+  // ---------------------------------------------------
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(1);
+      setSearch(searchInput.trim());
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // ---------------------------------------------------
+  // NOTIFICATION
+  // ---------------------------------------------------
+
+  useEffect(() => {
+    if (!notice) return undefined;
+
+    const timer = setTimeout(() => {
+      setNotice("");
+    }, 3500);
+
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  // ---------------------------------------------------
+  // STATISTICS
+  // ---------------------------------------------------
+
+  const statistics = useMemo(() => {
+    return {
+      total: Number(pagination.total || 0),
+      published: materials.filter(
+        (item) => normalizeStatus(item.status) === "PUBLISHED"
+      ).length,
+      drafts: materials.filter(
+        (item) => normalizeStatus(item.status) === "DRAFT"
+      ).length,
+      archived: materials.filter(
+        (item) => normalizeStatus(item.status) === "ARCHIVED"
+      ).length,
+    };
+  }, [materials, pagination.total]);
+
+  // ---------------------------------------------------
+  // FORM HANDLERS
+  // ---------------------------------------------------
 
   const openCreateModal = () => {
-    setEditingId(null);
-    setForm(emptyForm);
+    setEditingMaterial(null);
+    setForm(EMPTY_FORM);
     setSelectedFile(null);
-    setShowModal(true);
+    setPublishAfterSave(false);
+    setShowForm(true);
   };
 
-  const openEditModal = (item) => {
-    setEditingId(item.id);
+  const openEditModal = (material) => {
+    setEditingMaterial(material);
+
     setForm({
-      title: item.title,
-      description: item.description,
-      category: item.category,
-      level: item.level,
-      type: item.type,
-      status: item.status,
+      title: material.title || "",
+      description: material.description || "",
+      category: material.category || "General English",
+      level: material.level || "Beginner",
+      allowDownload: material.allowDownload !== false,
     });
+
     setSelectedFile(null);
-    setShowModal(true);
+    setPublishAfterSave(false);
+    setShowForm(true);
   };
+
+  const closeForm = () => {
+    if (saving) return;
+
+    setShowForm(false);
+    setEditingMaterial(null);
+    setForm(EMPTY_FORM);
+    setSelectedFile(null);
+    setPublishAfterSave(false);
+  };
+
+  const handleFormChange = (event) => {
+    const { name, value, type, checked } = event.target;
+
+    setForm((previous) => ({
+      ...previous,
+      [name]: type === "checkbox" ? checked : value,
+    }));
+  };
+
+  // ---------------------------------------------------
+  // PDF VALIDATION
+  // ---------------------------------------------------
 
   const handleFileChange = (event) => {
     const file = event.target.files?.[0];
-    if (!file) return;
 
-    const extension = file.name.split(".").pop()?.toLowerCase();
+    if (!file) {
+      setSelectedFile(null);
+      return;
+    }
 
-    let detectedType = "Document";
+    const isPdf =
+      file.type === "application/pdf" ||
+      file.name.toLowerCase().endsWith(".pdf");
 
-    if (["pdf"].includes(extension)) detectedType = "PDF";
-    else if (["mp3", "wav", "m4a", "ogg"].includes(extension))
-      detectedType = "Audio";
-    else if (["mp4", "mov", "webm"].includes(extension))
-      detectedType = "Video";
-    else if (["png", "jpg", "jpeg", "webp"].includes(extension))
-      detectedType = "Image";
+    if (!isPdf) {
+      setNotice("Only PDF files are allowed.");
+      event.target.value = "";
+      setSelectedFile(null);
+      return;
+    }
+
+    if (file.size > MAX_FILE_SIZE) {
+      setNotice("PDF file size cannot exceed 25 MB.");
+      event.target.value = "";
+      setSelectedFile(null);
+      return;
+    }
 
     setSelectedFile(file);
-    setForm((previous) => ({ ...previous, type: detectedType }));
   };
 
-  const handleSave = (event) => {
+  // ---------------------------------------------------
+  // CREATE / UPDATE / UPLOAD / PUBLISH
+  // ---------------------------------------------------
+
+  const handleSave = async (event) => {
     event.preventDefault();
 
     if (!form.title.trim()) {
@@ -231,905 +363,1054 @@ export default function StudyMaterialCMS() {
       return;
     }
 
-    const now = new Date().toLocaleDateString("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
+    if (!editingMaterial && !selectedFile) {
+      setNotice("Please select a PDF file.");
+      return;
+    }
 
-    const existingItem = materials.find((item) => item.id === editingId);
+    setSaving(true);
+    setError("");
 
-    const newItem = {
-      id: editingId || Date.now(),
-      ...form,
-      description: form.description.trim() || "No description added.",
-      size: selectedFile
-        ? formatSize(selectedFile.size)
-        : existingItem?.size || "—",
-      fileName: selectedFile
-        ? selectedFile.name
-        : existingItem?.fileName || "No file attached",
-      updated: now,
-    };
+    let materialId = editingMaterial?.id;
+    let uploadCompleted = !selectedFile;
+    let publishCompleted = false;
 
-    setMaterials((previous) =>
-      editingId
-        ? previous.map((item) => (item.id === editingId ? newItem : item))
-        : [newItem, ...previous]
-    );
+    try {
+      const payload = {
+        title: form.title.trim(),
+        description: form.description.trim() || null,
+        category: form.category,
+        level: form.level,
+        type: "PDF",
+        allowDownload: form.allowDownload,
+      };
 
-    setShowModal(false);
-    setForm(emptyForm);
-    setSelectedFile(null);
-    setEditingId(null);
-    setNotice(editingId ? "Material updated." : "Material added.");
+      // CREATE
+      if (!editingMaterial) {
+        const response = await studyMaterialService.createMaterial(payload);
+        const createdMaterial = extractMaterial(response);
+
+        if (!createdMaterial?.id) {
+          throw new Error("Material was created, but its ID was not returned.");
+        }
+
+        materialId = createdMaterial.id;
+      } else {
+        // UPDATE
+        await studyMaterialService.updateMaterial(
+          editingMaterial.id,
+          payload
+        );
+      }
+
+      // UPLOAD OR REPLACE PDF
+      if (selectedFile) {
+        await studyMaterialService.uploadMaterialPdf(
+          materialId,
+          selectedFile
+        );
+
+        uploadCompleted = true;
+      }
+
+      // PUBLISH
+      const currentStatus = normalizeStatus(editingMaterial?.status);
+
+      if (
+        publishAfterSave &&
+        currentStatus !== "PUBLISHED"
+      ) {
+        await studyMaterialService.publishMaterial(materialId);
+        publishCompleted = true;
+      }
+
+      closeForm();
+
+      if (!uploadCompleted) {
+        setNotice("Material saved, but PDF upload was not completed.");
+      } else if (publishCompleted) {
+        setNotice("Material saved and published successfully.");
+      } else if (editingMaterial) {
+        setNotice("Material updated successfully.");
+      } else {
+        setNotice("Material created successfully.");
+      }
+
+      await fetchMaterials({ showRefresh: true });
+    } catch (err) {
+      setError(getErrorMessage(err));
+
+      if (materialId && !uploadCompleted) {
+        setNotice(
+          "Material was saved, but PDF upload failed. Edit it and try uploading again."
+        );
+      } else if (materialId && publishAfterSave) {
+        setNotice(
+          "Material was saved, but publishing failed. Check its PDF and try again."
+        );
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const togglePublish = (item) => {
-    const nextStatus =
-      item.status === "Published" ? "Draft" : "Published";
+  // ---------------------------------------------------
+  // PUBLISH
+  // ---------------------------------------------------
 
-    setMaterials((previous) =>
-      previous.map((material) =>
-        material.id === item.id
-          ? { ...material, status: nextStatus }
-          : material
-      )
-    );
+  const handlePublish = async (material) => {
+    if (!material?.id) return;
 
-    setNotice(`Material moved to ${nextStatus.toLowerCase()}.`);
-  };
-
-  const deleteMaterial = (id) => {
     const confirmed = window.confirm(
-      "Are you sure you want to delete this material?"
+      `Publish "${material.title}"? It will become visible to users.`
     );
 
     if (!confirmed) return;
 
-    setMaterials((previous) => previous.filter((item) => item.id !== id));
-    setNotice("Material deleted.");
+    try {
+      setActionId(material.id);
+      setError("");
+
+      await studyMaterialService.publishMaterial(material.id);
+
+      setNotice("Material published successfully.");
+      await fetchMaterials({ showRefresh: true });
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setActionId(null);
+    }
   };
 
-  const exportCSV = () => {
-    const header = [
-      "Title",
-      "Category",
-      "Level",
-      "Type",
-      "Status",
-      "Updated",
-      "File",
-    ];
+  // ---------------------------------------------------
+  // ARCHIVE
+  // ---------------------------------------------------
 
-    const rows = filteredMaterials.map((item) => [
-      item.title,
-      item.category,
-      item.level,
-      item.type,
-      item.status,
-      item.updated,
-      item.fileName,
-    ]);
+  const handleArchive = async (material) => {
+    if (!material?.id) return;
 
-    const escapeCSV = (value) =>
-      `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const confirmed = window.confirm(
+      `Archive "${material.title}"? It will no longer appear in the published material list.`
+    );
 
-    const csv = [header, ...rows]
-      .map((row) => row.map(escapeCSV).join(","))
-      .join("\n");
+    if (!confirmed) return;
 
-    const blob = new Blob([csv], {
-      type: "text/csv;charset=utf-8;",
-    });
+    try {
+      setActionId(material.id);
+      setError("");
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "study-materials.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+      await studyMaterialService.archiveMaterial(material.id);
+
+      setNotice("Material archived successfully.");
+      await fetchMaterials({ showRefresh: true });
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setActionId(null);
+    }
   };
+
+  // ---------------------------------------------------
+  // PDF PREVIEW
+  // ---------------------------------------------------
+
+  const closePreview = () => {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+    }
+
+    setPreviewUrl("");
+    setPreviewMaterial(null);
+    setPreviewLoading(false);
+  };
+
+  const handlePreview = async (material) => {
+    if (!material?.id) return;
+
+    if (normalizeStatus(material.status) !== "PUBLISHED") {
+      setNotice("Only published materials can currently be previewed.");
+      return;
+    }
+
+    if (!material.fileKey) {
+      setNotice("No PDF file is available for this material.");
+      return;
+    }
+
+    try {
+      setPreviewLoading(true);
+      setPreviewMaterial(material);
+
+      const blob = await studyMaterialService.previewMaterialPdf(
+        material.id
+      );
+
+      const pdfBlob = new Blob([blob], {
+        type: "application/pdf",
+      });
+
+      const url = URL.createObjectURL(pdfBlob);
+
+      setPreviewUrl((previousUrl) => {
+        if (previousUrl) URL.revokeObjectURL(previousUrl);
+        return url;
+      });
+    } catch (err) {
+      setPreviewMaterial(null);
+      setError(getErrorMessage(err));
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  // ---------------------------------------------------
+  // PDF DOWNLOAD
+  // ---------------------------------------------------
+
+  const handleDownload = async (material) => {
+    if (!material?.id) return;
+
+    if (normalizeStatus(material.status) !== "PUBLISHED") {
+      setNotice("Only published materials can currently be downloaded.");
+      return;
+    }
+
+    if (material.allowDownload === false) {
+      setNotice("Downloads are disabled for this material.");
+      return;
+    }
+
+    try {
+      setActionId(material.id);
+
+      const blob = await studyMaterialService.downloadMaterialPdf(
+        material.id
+      );
+
+      const pdfBlob = new Blob([blob], {
+        type: "application/pdf",
+      });
+
+      const url = URL.createObjectURL(pdfBlob);
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download =
+        material.fileName ||
+        `${material.title || "study-material"}.pdf`;
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      URL.revokeObjectURL(url);
+
+      setNotice("PDF download started.");
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setActionId(null);
+    }
+  };
+
+  // ---------------------------------------------------
+  // FILTERS
+  // ---------------------------------------------------
 
   const resetFilters = () => {
+    setSearchInput("");
     setSearch("");
-    setCategory("All Categories");
-    setStatus("All Status");
-    setType("All Types");
+    setCategoryFilter("");
+    setStatusFilter("ALL");
+    setPage(1);
   };
 
+  // ---------------------------------------------------
+  // PAGINATION
+  // ---------------------------------------------------
+
+  const totalPages = Math.max(
+    1,
+    Number(pagination.totalPages || 1)
+  );
+
+  const startItem =
+    pagination.total > 0
+      ? (page - 1) * PAGE_SIZE + 1
+      : 0;
+
+  const endItem = Math.min(
+    page * PAGE_SIZE,
+    Number(pagination.total || 0)
+  );
+
+  // =====================================================
+  // RENDER
+  // =====================================================
+
   return (
-    <div className="study-material-cms min-h-screen bg-[#F5F7FF] text-[#172554]">
-      <style>{`
-        html.dark .study-material-cms {
-          background: #17151B !important;
-          color: #FFFFFF !important;
-        }
-
-        html.dark .study-material-cms [class~="bg-white"] {
-          background-color: #211E27 !important;
-        }
-
-        html.dark .study-material-cms [class~="bg-slate-50"],
-        html.dark .study-material-cms [class~="bg-slate-50/60"] {
-          background-color: #19171E !important;
-        }
-
-        html.dark .study-material-cms [class~="bg-slate-100"] {
-          background-color: #302A35 !important;
-        }
-
-        html.dark .study-material-cms [class~="border-slate-100"],
-        html.dark .study-material-cms [class~="border-slate-200"] {
-          border-color: #3B3441 !important;
-        }
-
-        html.dark .study-material-cms [class~="divide-slate-100"] > * + * {
-          border-color: #3B3441 !important;
-        }
-
-        html.dark .study-material-cms [class~="text-[#10265F]"],
-        html.dark .study-material-cms [class~="text-[#172554]"] {
-          color: #FFFFFF !important;
-        }
-
-        html.dark .study-material-cms [class~="text-slate-700"],
-        html.dark .study-material-cms [class~="text-slate-600"] {
-          color: #D4CCDA !important;
-        }
-
-        html.dark .study-material-cms [class~="text-slate-500"],
-        html.dark .study-material-cms [class~="text-slate-400"] {
-          color: #B0A5BD !important;
-        }
-
-        html.dark .study-material-cms input,
-        html.dark .study-material-cms textarea,
-        html.dark .study-material-cms select {
-          background-color: #211E27 !important;
-          color: #FFFFFF !important;
-          border-color: #3B3441 !important;
-          color-scheme: dark;
-        }
-
-        html.dark .study-material-cms input::placeholder,
-        html.dark .study-material-cms textarea::placeholder {
-          color: #8F8498 !important;
-        }
-
-        html.dark .study-material-cms option {
-          background: #211E27;
-          color: #FFFFFF;
-        }
-
-        html.dark .study-material-cms [class~="hover:bg-slate-50"]:hover,
-        html.dark .study-material-cms [class~="hover:bg-slate-50/70"]:hover,
-        html.dark .study-material-cms [class~="hover:bg-slate-100"]:hover {
-          background-color: #302A35 !important;
-        }
-
-        html.dark .study-material-cms [class~="hover:bg-blue-50"]:hover {
-          background-color: #26334B !important;
-        }
-
-        html.dark .study-material-cms [class~="bg-blue-50"] {
-          background-color: #26334B !important;
-        }
-
-        html.dark .study-material-cms [class~="text-blue-700"] {
-          color: #A9C7FF !important;
-        }
-
-        html.dark .study-material-cms [class~="bg-pink-50"] {
-          background-color: #3A202B !important;
-        }
-
-        html.dark .study-material-cms [class~="bg-slate-50"] {
-          background-color: #19171E !important;
-        }
-
-        html.dark .study-material-cms [class~="border-dashed"] {
-          border-color: #554653 !important;
-        }
-
-        html.dark .study-material-cms [class~="hover:border-[#10265F]"]:hover {
-          border-color: #9BAED8 !important;
-        }
-
-        html.dark .study-material-cms [class~="hover:text-[#10265F]"]:hover {
-          color: #FFFFFF !important;
-        }
-
-        html.dark .study-material-cms table thead {
-          background-color: #211E27 !important;
-        }
-
-        html.dark .study-material-cms tr:hover {
-          background-color: #29242F !important;
-        }
-      `}</style>
-
+    <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
       <Sidebar />
 
-      <div className="min-h-screen md:ml-[260px]">
+      <div className="min-h-screen lg:ml-64">
         <Navbar />
 
-        <main className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-8">
-          {/* Page heading */}
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <main className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
+          {/* HEADER */}
+          <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-500">
+              <div className="mb-2 flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                <BookOpen size={16} />
                 <span>Super Admin</span>
                 <span>/</span>
-                <span className="text-[#FF2454]">Study Material CMS</span>
+                <span>Study Materials</span>
               </div>
 
-              <h1 className="text-2xl font-bold tracking-tight text-[#10265F] sm:text-3xl">
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
                 Study Material CMS
               </h1>
 
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-                Create, organize and publish IELTS learning resources for
-                students and institutes.
+              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                Manage IELTS study materials and PDF resources.
               </p>
             </div>
 
-            <button
-              onClick={openCreateModal}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#FF2454] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#e91d49]"
-            >
-              <Plus size={18} />
-              Add Study Material
-            </button>
-          </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => fetchMaterials({ showRefresh: true })}
+                disabled={refreshing || loading}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium hover:bg-gray-100 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:hover:bg-gray-800"
+              >
+                <RefreshCw
+                  size={16}
+                  className={refreshing ? "animate-spin" : ""}
+                />
+                Refresh
+              </button>
 
-          {/* Summary cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div className="rounded-xl bg-blue-50 p-3 text-blue-700">
-                  <BookOpen size={21} />
-                </div>
-                <span className="text-xs font-medium text-slate-400">
-                  All resources
-                </span>
-              </div>
-              <p className="mt-5 text-sm text-slate-500">Total Materials</p>
-              <h2 className="mt-1 text-3xl font-bold text-[#10265F]">
-                {materials.length}
-              </h2>
-              <p className="mt-2 text-xs text-slate-400">
-                Available in the content library
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div className="rounded-xl bg-emerald-50 p-3 text-emerald-600">
-                  <CheckCircle2 size={21} />
-                </div>
-                <span className="text-xs font-medium text-emerald-600">
-                  Live content
-                </span>
-              </div>
-              <p className="mt-5 text-sm text-slate-500">Published</p>
-              <h2 className="mt-1 text-3xl font-bold text-[#10265F]">
-                {publishedCount}
-              </h2>
-              <p className="mt-2 text-xs text-slate-400">
-                Visible to learners
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div className="rounded-xl bg-amber-50 p-3 text-amber-600">
-                  <Clock3 size={21} />
-                </div>
-                <span className="text-xs font-medium text-amber-600">
-                  Needs review
-                </span>
-              </div>
-              <p className="mt-5 text-sm text-slate-500">Draft Materials</p>
-              <h2 className="mt-1 text-3xl font-bold text-[#10265F]">
-                {draftCount}
-              </h2>
-              <p className="mt-2 text-xs text-slate-400">
-                Not yet published
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div className="rounded-xl bg-pink-50 p-3 text-[#FF2454]">
-                  <FolderOpen size={21} />
-                </div>
-                <span className="text-xs font-medium text-slate-400">
-                  Categories
-                </span>
-              </div>
-              <p className="mt-5 text-sm text-slate-500">Content Categories</p>
-              <h2 className="mt-1 text-3xl font-bold text-[#10265F]">
-                {categories.length - 1}
-              </h2>
-              <p className="mt-2 text-xs text-slate-400">
-                IELTS and English learning
-              </p>
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+              >
+                <Plus size={18} />
+                Add Material
+              </button>
             </div>
           </div>
 
-          {/* Category quick filters */}
-          <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-            <div className="mb-4 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-              <div>
-                <h2 className="font-bold text-[#10265F]">
-                  Browse by Category
-                </h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Quickly find resources by IELTS skill.
-                </p>
+          {/* ERROR */}
+          {error && (
+            <div className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+              <div className="flex items-start gap-2">
+                <AlertCircle size={18} className="mt-0.5 shrink-0" />
+                <span>{error}</span>
               </div>
-              <span className="text-xs text-slate-400">
-                {filteredMaterials.length} resources shown
-              </span>
+
+              <button
+                type="button"
+                onClick={() => setError("")}
+                className="shrink-0"
+                aria-label="Dismiss error"
+              >
+                <X size={17} />
+              </button>
+            </div>
+          )}
+
+          {/* NOTICE */}
+          {notice && (
+            <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-700 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-300">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 size={17} />
+                <span>{notice}</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setNotice("")}
+                aria-label="Dismiss notification"
+              >
+                <X size={17} />
+              </button>
+            </div>
+          )}
+
+          {/* STATISTICS */}
+          <section className="mb-7 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              title="Total Materials"
+              value={statistics.total}
+              description="All matching records"
+              icon={<FolderOpen size={21} />}
+              iconClass="bg-blue-100 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400"
+            />
+
+            <StatCard
+              title="Published on Page"
+              value={statistics.published}
+              description="Currently loaded page"
+              icon={<CheckCircle2 size={21} />}
+              iconClass="bg-emerald-100 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400"
+            />
+
+            <StatCard
+              title="Drafts on Page"
+              value={statistics.drafts}
+              description="Currently loaded page"
+              icon={<Clock3 size={21} />}
+              iconClass="bg-amber-100 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400"
+            />
+
+            <StatCard
+              title="Archived on Page"
+              value={statistics.archived}
+              description="Currently loaded page"
+              icon={<Archive size={21} />}
+              iconClass="bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300"
+            />
+          </section>
+
+          {/* FILTERS */}
+          <section className="mb-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+            <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
+              <Filter size={17} />
+              Search and Filters
             </div>
 
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {categories.map((item) => {
-                const selected = category === item;
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="relative">
+                <Search
+                  size={18}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                />
 
-                return (
-                  <button
-                    key={item}
-                    onClick={() => setCategory(item)}
-                    className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-medium transition ${
-                      selected
-                        ? "bg-[#10265F] text-white"
-                        : "border border-slate-200 bg-white text-slate-600 hover:border-[#10265F] hover:text-[#10265F]"
-                    }`}
-                  >
-                    {item}
-                  </button>
-                );
-              })}
+                <input
+                  type="search"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  placeholder="Search materials..."
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-800"
+                />
+              </div>
+
+              <select
+                value={categoryFilter}
+                onChange={(event) => {
+                  setCategoryFilter(event.target.value);
+                  setPage(1);
+                }}
+                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm outline-none focus:border-blue-500 dark:border-gray-700 dark:bg-gray-800"
+              >
+                <option value="">All Categories</option>
+
+                {CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={statusFilter}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value);
+                  setPage(1);
+                }}
+                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm outline-none focus:border-blue-500 dark:border-gray-700 dark:bg-gray-800"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="DRAFT">Draft</option>
+                <option value="PUBLISHED">Published</option>
+                <option value="ARCHIVED">Archived</option>
+              </select>
+            </div>
+
+            <div className="mt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400"
+              >
+                Reset filters
+              </button>
             </div>
           </section>
 
-          {/* Main library */}
-          <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
-            <div className="flex flex-col justify-between gap-4 border-b border-slate-100 p-5 lg:flex-row lg:items-center">
+          {/* MATERIAL LIST */}
+          <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
+            <div className="flex flex-col gap-2 border-b border-gray-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-gray-800">
               <div>
-                <h2 className="font-bold text-[#10265F]">Resource Library</h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Manage learning content and publication status.
+                <h2 className="font-semibold">Study Materials</h2>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  Manage your PDF learning resources.
                 </p>
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={exportCSV}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  <Download size={16} />
-                  Export CSV
-                </button>
-
-                <button
-                  onClick={resetFilters}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  <RefreshCw size={15} />
-                  Reset filters
-                </button>
-              </div>
+              <span className="text-sm text-gray-500 dark:text-gray-400">
+                {pagination.total || 0} total records
+              </span>
             </div>
 
-            {/* Search and filters */}
-            <div className="grid grid-cols-1 gap-3 border-b border-slate-100 bg-slate-50/60 p-4 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="relative">
-                <Search
-                  size={17}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            {loading ? (
+              <div className="flex min-h-64 flex-col items-center justify-center gap-3">
+                <Loader2
+                  size={30}
+                  className="animate-spin text-blue-600"
                 />
-                <input
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search materials..."
-                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-3 text-sm outline-none transition focus:border-[#10265F] focus:ring-2 focus:ring-blue-100"
-                />
+                <p className="text-sm text-gray-500">
+                  Loading study materials...
+                </p>
               </div>
-
-              <div className="relative">
-                <Filter
-                  size={15}
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                />
-                <select
-                  value={category}
-                  onChange={(event) => setCategory(event.target.value)}
-                  className="w-full appearance-none rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-9 text-sm text-slate-600 outline-none focus:border-[#10265F]"
-                >
-                  {categories.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  size={15}
-                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
-                />
-              </div>
-
-              <div className="relative">
-                <select
-                  value={status}
-                  onChange={(event) => setStatus(event.target.value)}
-                  className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 pr-9 text-sm text-slate-600 outline-none focus:border-[#10265F]"
-                >
-                  <option>All Status</option>
-                  <option>Published</option>
-                  <option>Draft</option>
-                </select>
-                <ChevronDown
-                  size={15}
-                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
-                />
-              </div>
-
-              <div className="relative">
-                <select
-                  value={type}
-                  onChange={(event) => setType(event.target.value)}
-                  className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 pr-9 text-sm text-slate-600 outline-none focus:border-[#10265F]"
-                >
-                  <option>All Types</option>
-                  <option>PDF</option>
-                  <option>Audio</option>
-                  <option>Video</option>
-                  <option>Image</option>
-                  <option>Document</option>
-                </select>
-                <ChevronDown
-                  size={15}
-                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
-                />
-              </div>
-            </div>
-
-            {/* Desktop table */}
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[850px] text-left">
-                <thead className="bg-white text-xs uppercase tracking-wide text-slate-400">
-                  <tr>
-                    <th className="px-5 py-4 font-semibold">Material</th>
-                    <th className="px-5 py-4 font-semibold">Category</th>
-                    <th className="px-5 py-4 font-semibold">Level</th>
-                    <th className="px-5 py-4 font-semibold">File Size</th>
-                    <th className="px-5 py-4 font-semibold">Status</th>
-                    <th className="px-5 py-4 font-semibold">Last Updated</th>
-                    <th className="px-5 py-4 text-right font-semibold">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-
-                <tbody className="divide-y divide-slate-100">
-                  {filteredMaterials.map((item) => {
-                    const FileIcon = getFileIcon(item.type);
-
-                    return (
-                      <tr
-                        key={item.id}
-                        className="transition hover:bg-slate-50/70"
-                      >
-                        <td className="px-5 py-4">
-                          <div className="flex min-w-[260px] items-center gap-3">
-                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#10265F]">
-                              <FileIcon size={20} />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-[#10265F]">
-                                {item.title}
-                              </p>
-                              <p className="mt-1 truncate text-xs text-slate-400">
-                                {item.fileName}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <span className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-600">
-                            {item.category}
-                          </span>
-                        </td>
-
-                        <td className="px-5 py-4 text-sm text-slate-600">
-                          {item.level}
-                        </td>
-
-                        <td className="px-5 py-4 text-sm text-slate-500">
-                          {item.size}
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold ${
-                              item.status === "Published"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-amber-50 text-amber-700"
-                            }`}
-                          >
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                item.status === "Published"
-                                  ? "bg-emerald-500"
-                                  : "bg-amber-500"
-                              }`}
-                            />
-                            {item.status}
-                          </span>
-                        </td>
-
-                        <td className="px-5 py-4 text-sm text-slate-500">
-                          {item.updated}
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              title="Preview"
-                              onClick={() => setShowPreview(item)}
-                              className="rounded-lg p-2 text-slate-500 hover:bg-blue-50 hover:text-blue-700"
-                            >
-                              <Eye size={17} />
-                            </button>
-                            <button
-                              title="Edit"
-                              onClick={() => openEditModal(item)}
-                              className="rounded-lg p-2 text-slate-500 hover:bg-blue-50 hover:text-[#10265F]"
-                            >
-                              <Pencil size={16} />
-                            </button>
-                            <button
-                              title={
-                                item.status === "Published"
-                                  ? "Move to draft"
-                                  : "Publish"
-                              }
-                              onClick={() => togglePublish(item)}
-                              className="rounded-lg p-2 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
-                            >
-                              {item.status === "Published" ? (
-                                <Clock3 size={16} />
-                              ) : (
-                                <CheckCircle2 size={16} />
-                              )}
-                            </button>
-                            <button
-                              title="Delete"
-                              onClick={() => deleteMaterial(item.id)}
-                              className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile resource cards */}
-            <div className="grid grid-cols-1 gap-3 p-4 md:hidden">
-              {filteredMaterials.map((item) => {
-                const FileIcon = getFileIcon(item.type);
-
-                return (
-                  <div
-                    key={item.id}
-                    className="rounded-xl border border-slate-100 p-4"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="rounded-xl bg-blue-50 p-3 text-[#10265F]">
-                        <FileIcon size={21} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="text-sm font-semibold text-[#10265F]">
-                          {item.title}
-                        </h3>
-                        <p className="mt-1 break-all text-xs text-slate-400">
-                          {item.fileName}
-                        </p>
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-600">
-                            {item.category}
-                          </span>
-                          <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-600">
-                            {item.level}
-                          </span>
-                          <span
-                            className={`rounded-lg px-2 py-1 text-xs font-medium ${
-                              item.status === "Published"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-amber-50 text-amber-700"
-                            }`}
-                          >
-                            {item.status}
-                          </span>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => openEditModal(item)}
-                        className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-                        aria-label="Edit material"
-                      >
-                        <MoreVertical size={18} />
-                      </button>
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                      <span className="text-xs text-slate-400">
-                        {item.size} · {item.updated}
-                      </span>
-                      <div className="flex gap-1">
-                        <button
-                          onClick={() => setShowPreview(item)}
-                          className="rounded-lg p-2 text-slate-500 hover:bg-blue-50 hover:text-blue-700"
-                          aria-label="Preview material"
-                        >
-                          <Eye size={16} />
-                        </button>
-                        <button
-                          onClick={() => togglePublish(item)}
-                          className="rounded-lg p-2 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
-                          aria-label="Change publication status"
-                        >
-                          <CheckCircle2 size={16} />
-                        </button>
-                        <button
-                          onClick={() => deleteMaterial(item.id)}
-                          className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                          aria-label="Delete material"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {filteredMaterials.length === 0 && (
-              <div className="px-6 py-16 text-center">
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-                  <Search size={24} />
+            ) : materials.length === 0 ? (
+              <div className="flex min-h-72 flex-col items-center justify-center px-5 text-center">
+                <div className="mb-4 rounded-2xl bg-gray-100 p-4 text-gray-500 dark:bg-gray-800">
+                  <FolderOpen size={32} />
                 </div>
-                <h3 className="mt-4 font-semibold text-[#10265F]">
-                  No materials found
-                </h3>
-                <p className="mt-1 text-sm text-slate-500">
-                  Try changing your search or filters.
+
+                <h3 className="font-semibold">No materials found</h3>
+
+                <p className="mt-1 max-w-sm text-sm text-gray-500 dark:text-gray-400">
+                  No study materials match your current filters. Try changing
+                  your search or create a new material.
                 </p>
+
                 <button
+                  type="button"
                   onClick={resetFilters}
-                  className="mt-4 text-sm font-semibold text-[#FF2454] hover:underline"
+                  className="mt-4 text-sm font-semibold text-blue-600 dark:text-blue-400"
                 >
                   Clear filters
                 </button>
               </div>
+            ) : (
+              <>
+                {/* DESKTOP TABLE */}
+                <div className="hidden overflow-x-auto lg:block">
+                  <table className="w-full min-w-[950px] text-left text-sm">
+                    <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-800/70 dark:text-gray-400">
+                      <tr>
+                        <th className="px-5 py-4 font-semibold">Material</th>
+                        <th className="px-4 py-4 font-semibold">Category</th>
+                        <th className="px-4 py-4 font-semibold">Level</th>
+                        <th className="px-4 py-4 font-semibold">PDF Size</th>
+                        <th className="px-4 py-4 font-semibold">Status</th>
+                        <th className="px-4 py-4 font-semibold">Updated</th>
+                        <th className="px-5 py-4 text-right font-semibold">
+                          Actions
+                        </th>
+                      </tr>
+                    </thead>
+
+                    <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                      {materials.map((material) => (
+                        <tr
+                          key={material.id}
+                          className="transition hover:bg-gray-50/80 dark:hover:bg-gray-800/40"
+                        >
+                          <td className="px-5 py-4">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="rounded-xl bg-red-50 p-2.5 text-red-600 dark:bg-red-500/10 dark:text-red-400">
+                                <FileText size={21} />
+                              </div>
+
+                              <div className="min-w-0">
+                                <p className="max-w-xs truncate font-semibold">
+                                  {material.title}
+                                </p>
+
+                                <p className="mt-1 max-w-xs truncate text-xs text-gray-500 dark:text-gray-400">
+                                  {material.fileName || "PDF not uploaded"}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="px-4 py-4 text-gray-600 dark:text-gray-300">
+                            {material.category || "—"}
+                          </td>
+
+                          <td className="px-4 py-4 text-gray-600 dark:text-gray-300">
+                            {material.level || "—"}
+                          </td>
+
+                          <td className="px-4 py-4 text-gray-600 dark:text-gray-300">
+                            {formatSize(material.fileSizeBytes)}
+                          </td>
+
+                          <td className="px-4 py-4">
+                            <StatusBadge status={material.status} />
+                          </td>
+
+                          <td className="px-4 py-4 text-gray-500 dark:text-gray-400">
+                            {formatDate(material.updatedAt)}
+                          </td>
+
+                          <td className="px-5 py-4">
+                            <div className="flex items-center justify-end gap-1">
+                              <ActionButton
+                                title="Preview PDF"
+                                onClick={() => handlePreview(material)}
+                                disabled={
+                                  normalizeStatus(material.status) !== "PUBLISHED" ||
+                                  !material.fileKey
+                                }
+                              >
+                                <Eye size={17} />
+                              </ActionButton>
+
+                              <ActionButton
+                                title="Download PDF"
+                                onClick={() => handleDownload(material)}
+                                disabled={
+                                  normalizeStatus(material.status) !== "PUBLISHED" ||
+                                  !material.fileKey ||
+                                  material.allowDownload === false
+                                }
+                              >
+                                <Download size={17} />
+                              </ActionButton>
+
+                              <ActionButton
+                                title="Edit material"
+                                onClick={() => openEditModal(material)}
+                                disabled={normalizeStatus(material.status) === "ARCHIVED"}
+                              >
+                                <Pencil size={17} />
+                              </ActionButton>
+
+                              {normalizeStatus(material.status) === "DRAFT" && (
+                                <ActionButton
+                                  title="Publish material"
+                                  onClick={() => handlePublish(material)}
+                                  disabled={actionId === material.id}
+                                >
+                                  <CheckCircle2 size={17} />
+                                </ActionButton>
+                              )}
+
+                              {normalizeStatus(material.status) !== "ARCHIVED" && (
+                                <ActionButton
+                                  title="Archive material"
+                                  onClick={() => handleArchive(material)}
+                                  disabled={actionId === material.id}
+                                  danger
+                                >
+                                  <Archive size={17} />
+                                </ActionButton>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* MOBILE / TABLET CARDS */}
+                <div className="grid grid-cols-1 gap-3 p-3 sm:p-4 lg:hidden">
+                  {materials.map((material) => (
+                    <article
+                      key={material.id}
+                      className="rounded-xl border border-gray-200 p-4 dark:border-gray-800"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="rounded-xl bg-red-50 p-3 text-red-600 dark:bg-red-500/10 dark:text-red-400">
+                          <FileText size={23} />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <h3 className="break-words font-semibold">
+                            {material.title}
+                          </h3>
+
+                          <p className="mt-1 break-all text-xs text-gray-500 dark:text-gray-400">
+                            {material.fileName || "PDF not uploaded"}
+                          </p>
+
+                          <div className="mt-2">
+                            <StatusBadge status={material.status} />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 grid grid-cols-2 gap-3 border-t border-gray-100 pt-3 text-sm dark:border-gray-800">
+                        <div>
+                          <p className="text-xs text-gray-500">Category</p>
+                          <p className="mt-1 font-medium">
+                            {material.category || "—"}
+                          </p>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-gray-500">Level</p>
+                          <p className="mt-1 font-medium">
+                            {material.level || "—"}
+                          </p>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-gray-500">PDF Size</p>
+                          <p className="mt-1 font-medium">
+                            {formatSize(material.fileSizeBytes)}
+                          </p>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-gray-500">Updated</p>
+                          <p className="mt-1 font-medium">
+                            {formatDate(material.updatedAt)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
+                        <button
+                          type="button"
+                          onClick={() => handlePreview(material)}
+                          disabled={
+                            normalizeStatus(material.status) !== "PUBLISHED" ||
+                            !material.fileKey
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:hover:bg-gray-800"
+                        >
+                          <Eye size={15} />
+                          Preview
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(material)}
+                          disabled={
+                            normalizeStatus(material.status) !== "PUBLISHED" ||
+                            !material.fileKey ||
+                            material.allowDownload === false
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:hover:bg-gray-800"
+                        >
+                          <Download size={15} />
+                          Download
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(material)}
+                          disabled={normalizeStatus(material.status) === "ARCHIVED"}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:hover:bg-gray-800"
+                        >
+                          <Pencil size={15} />
+                          Edit
+                        </button>
+
+                        {normalizeStatus(material.status) === "DRAFT" && (
+                          <button
+                            type="button"
+                            onClick={() => handlePublish(material)}
+                            disabled={actionId === material.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 dark:border-emerald-900 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
+                          >
+                            <CheckCircle2 size={15} />
+                            Publish
+                          </button>
+                        )}
+
+                        {normalizeStatus(material.status) !== "ARCHIVED" && (
+                          <button
+                            type="button"
+                            onClick={() => handleArchive(material)}
+                            disabled={actionId === material.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/30"
+                          >
+                            <Archive size={15} />
+                            Archive
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </>
             )}
 
-            <div className="flex flex-col gap-2 border-t border-slate-100 px-5 py-4 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
-              <span>
-                Showing {filteredMaterials.length} of {materials.length} materials
-              </span>
-              <span>Study Material Content Management</span>
-            </div>
-          </section>
+            {/* PAGINATION */}
+            {!loading && materials.length > 0 && (
+              <div className="flex flex-col gap-3 border-t border-gray-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Showing {startItem}–{endItem} of {pagination.total} materials
+                </p>
 
-          {notice && (
-            <div className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-[#10265F] shadow-lg">
-              <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />
-              <span>{notice}</span>
-              <button
-                onClick={() => setNotice("")}
-                className="ml-2 text-slate-400 hover:text-slate-700"
-                aria-label="Dismiss notification"
-              >
-                <X size={16} />
-              </button>
-            </div>
-          )}
+                <div className="flex items-center justify-between gap-2 sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setPage((previous) => Math.max(1, previous - 1))}
+                    disabled={page <= 1}
+                    className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:hover:bg-gray-800"
+                  >
+                    <ChevronLeft size={16} />
+                    Previous
+                  </button>
+
+                  <span className="px-2 text-sm text-gray-600 dark:text-gray-300">
+                    {page} / {totalPages}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPage((previous) => Math.min(totalPages, previous + 1))
+                    }
+                    disabled={page >= totalPages}
+                    className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:hover:bg-gray-800"
+                  >
+                    Next
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
         </main>
       </div>
 
-      {/* Add / edit material modal */}
-      {showModal && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm">
-          <div className="my-auto w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
+      {/* =================================================
+          CREATE / EDIT MODAL
+      ================================================= */}
+
+      {showForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-3 sm:p-5">
+          <div className="my-auto w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-gray-900">
+            <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4 dark:border-gray-800">
               <div>
-                <h2 className="text-lg font-bold text-[#10265F]">
-                  {editingId ? "Edit Study Material" : "Add Study Material"}
+                <h2 className="text-lg font-bold">
+                  {editingMaterial ? "Edit Study Material" : "Add Study Material"}
                 </h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Add the resource details and choose a file.
+
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  Upload and manage PDF learning resources.
                 </p>
               </div>
+
               <button
-                onClick={() => setShowModal(false)}
-                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                aria-label="Close modal"
+                type="button"
+                onClick={closeForm}
+                disabled={saving}
+                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
+                aria-label="Close form"
               >
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-5 p-5 sm:p-6">
+            <form onSubmit={handleSave} className="space-y-5 p-5">
+              {/* TITLE */}
               <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Material Title *
+                <label className="mb-1.5 block text-sm font-medium">
+                  Material Title <span className="text-red-500">*</span>
                 </label>
+
                 <input
-                  required
+                  name="title"
                   value={form.title}
-                  onChange={(event) =>
-                    setForm({ ...form, title: event.target.value })
-                  }
-                  placeholder="e.g. IELTS Reading Practice Guide"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#10265F] focus:ring-2 focus:ring-blue-100"
+                  onChange={handleFormChange}
+                  required
+                  maxLength={200}
+                  placeholder="Enter material title"
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-800"
                 />
               </div>
 
+              {/* DESCRIPTION */}
               <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
+                <label className="mb-1.5 block text-sm font-medium">
                   Description
                 </label>
+
                 <textarea
-                  rows={3}
+                  name="description"
                   value={form.description}
-                  onChange={(event) =>
-                    setForm({ ...form, description: event.target.value })
-                  }
-                  placeholder="Briefly describe this learning resource..."
-                  className="w-full resize-y rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#10265F] focus:ring-2 focus:ring-blue-100"
+                  onChange={handleFormChange}
+                  rows={3}
+                  maxLength={5000}
+                  placeholder="Describe this study material..."
+                  className="w-full resize-y rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-800"
                 />
               </div>
 
+              {/* CATEGORY AND LEVEL */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-slate-700">
+                  <label className="mb-1.5 block text-sm font-medium">
                     Category
                   </label>
+
                   <select
+                    name="category"
                     value={form.category}
-                    onChange={(event) =>
-                      setForm({ ...form, category: event.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#10265F]"
+                    onChange={handleFormChange}
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 text-sm outline-none focus:border-blue-500 dark:border-gray-700 dark:bg-gray-800"
                   >
-                    {categories.slice(1).map((item) => (
-                      <option key={item} value={item}>
-                        {item}
+                    {CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-slate-700">
+                  <label className="mb-1.5 block text-sm font-medium">
                     Difficulty Level
                   </label>
+
                   <select
+                    name="level"
                     value={form.level}
-                    onChange={(event) =>
-                      setForm({ ...form, level: event.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#10265F]"
+                    onChange={handleFormChange}
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 text-sm outline-none focus:border-blue-500 dark:border-gray-700 dark:bg-gray-800"
                   >
-                    <option>Beginner</option>
-                    <option>Intermediate</option>
-                    <option>Advanced</option>
-                    <option>All Levels</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-2 block text-sm font-semibold text-slate-700">
-                    File Type
-                  </label>
-                  <select
-                    value={form.type}
-                    onChange={(event) =>
-                      setForm({ ...form, type: event.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#10265F]"
-                  >
-                    <option>PDF</option>
-                    <option>Audio</option>
-                    <option>Video</option>
-                    <option>Image</option>
-                    <option>Document</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-2 block text-sm font-semibold text-slate-700">
-                    Publication Status
-                  </label>
-                  <select
-                    value={form.status}
-                    onChange={(event) =>
-                      setForm({ ...form, status: event.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#10265F]"
-                  >
-                    <option>Draft</option>
-                    <option>Published</option>
+                    {LEVELS.map((level) => (
+                      <option key={level} value={level}>
+                        {level}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
 
+              {/* PDF UPLOAD */}
               <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Upload Resource File
+                <label className="mb-1.5 block text-sm font-medium">
+                  PDF File
+                  {!editingMaterial && (
+                    <span className="text-red-500"> *</span>
+                  )}
                 </label>
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,.doc,.docx,.txt,.mp3,.wav,.m4a,.ogg,.mp4,.mov,.webm,.png,.jpg,.jpeg,.webp"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex w-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 px-4 py-7 text-center transition hover:border-[#FF2454] hover:bg-pink-50/30"
-                >
-                  <div className="rounded-xl bg-pink-50 p-3 text-[#FF2454]">
-                    <Upload size={22} />
+                <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 bg-gray-50 px-4 py-7 text-center transition hover:border-blue-400 hover:bg-blue-50/50 dark:border-gray-700 dark:bg-gray-800/50 dark:hover:bg-blue-950/20">
+                  <div className="mb-3 rounded-xl bg-blue-100 p-3 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">
+                    <FileUp size={25} />
                   </div>
-                  <span className="mt-3 text-sm font-semibold text-[#10265F]">
+
+                  <span className="text-sm font-semibold">
                     {selectedFile
                       ? selectedFile.name
-                      : "Click to upload a resource"}
+                      : editingMaterial?.fileName
+                        ? "Choose a replacement PDF"
+                        : "Choose a PDF file"}
                   </span>
-                  <span className="mt-1 text-xs text-slate-400">
-                    PDF, documents, audio, video or image
-                  </span>
-                  {selectedFile && (
-                    <span className="mt-2 text-xs text-emerald-600">
-                      {formatSize(selectedFile.size)} selected
-                    </span>
-                  )}
-                </button>
 
-                <p className="mt-2 text-xs text-slate-400">
-                  File selection is a frontend demo. Connect a backend or
-                  storage service to save files permanently.
-                </p>
+                  <span className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                    PDF only · Maximum file size 25 MB
+                  </span>
+
+                  <input
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                </label>
+
+                {selectedFile && (
+                  <div className="mt-2 flex items-center justify-between rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-700 dark:bg-blue-950/30 dark:text-blue-300">
+                    <span className="min-w-0 truncate">
+                      {selectedFile.name} · {formatSize(selectedFile.size)}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFile(null)}
+                      className="ml-2 shrink-0"
+                      aria-label="Remove selected file"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                )}
+
+                {!selectedFile && editingMaterial?.fileName && (
+                  <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    Current file: {editingMaterial.fileName}
+                  </p>
+                )}
               </div>
 
-              <div className="flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
+              {/* DOWNLOAD PERMISSION */}
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 p-3 dark:border-gray-700">
+                <input
+                  type="checkbox"
+                  name="allowDownload"
+                  checked={form.allowDownload}
+                  onChange={handleFormChange}
+                  className="mt-0.5 h-4 w-4 accent-blue-600"
+                />
+
+                <span>
+                  <span className="flex items-center gap-2 text-sm font-medium">
+                    <Download size={15} />
+                    Allow PDF downloads
+                  </span>
+
+                  <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                    Users can download this PDF when it is published.
+                  </span>
+                </span>
+              </label>
+
+              {/* PUBLISH OPTION */}
+              {normalizeStatus(editingMaterial?.status) !== "PUBLISHED" &&
+                normalizeStatus(editingMaterial?.status) !== "ARCHIVED" && (
+                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+                    <input
+                      type="checkbox"
+                      checked={publishAfterSave}
+                      onChange={(event) =>
+                        setPublishAfterSave(event.target.checked)
+                      }
+                      className="mt-0.5 h-4 w-4 accent-emerald-600"
+                    />
+
+                    <span>
+                      <span className="flex items-center gap-2 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 size={16} />
+                        Publish after saving
+                      </span>
+
+                      <span className="mt-1 block text-xs text-gray-600 dark:text-gray-400">
+                        The material will be published after its PDF is uploaded.
+                      </span>
+                    </span>
+                  </label>
+                )}
+
+              {/* ACTIONS */}
+              <div className="flex flex-col-reverse gap-2 border-t border-gray-200 pt-4 sm:flex-row sm:justify-end dark:border-gray-800">
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
-                  className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                  onClick={closeForm}
+                  disabled={saving}
+                  className="rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-semibold hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:hover:bg-gray-800"
                 >
                   Cancel
                 </button>
+
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#FF2454] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#e91d49]"
+                  disabled={saving}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {editingId ? "Save Changes" : "Add Material"}
+                  {saving ? (
+                    <>
+                      <Loader2 size={17} className="animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={17} />
+                      {editingMaterial ? "Save Changes" : "Create Material"}
+                    </>
+                  )}
                 </button>
               </div>
             </form>
@@ -1137,82 +1418,131 @@ export default function StudyMaterialCMS() {
         </div>
       )}
 
-      {/* Preview modal */}
-      {showPreview && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm">
-          <div className="my-auto w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <h2 className="font-bold text-[#10265F]">Material Details</h2>
-              <button
-                onClick={() => setShowPreview(null)}
-                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
-                aria-label="Close preview"
-              >
-                <X size={20} />
-              </button>
-            </div>
+      {/* =================================================
+          PDF PREVIEW MODAL
+      ================================================= */}
 
-            <div className="p-6">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-[#10265F]">
-                {React.createElement(getFileIcon(showPreview.type), {
-                  size: 30,
-                })}
-              </div>
+      {previewMaterial && (
+        <div className="fixed inset-0 z-[60] flex flex-col bg-black/80">
+          <div className="flex items-center justify-between gap-3 bg-gray-950 px-4 py-3 text-white sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <FileText size={21} className="shrink-0 text-red-400" />
 
-              <h3 className="mt-4 text-xl font-bold text-[#10265F]">
-                {showPreview.title}
-              </h3>
-              <p className="mt-2 text-sm leading-6 text-slate-500">
-                {showPreview.description}
-              </p>
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-semibold sm:text-base">
+                  {previewMaterial.title}
+                </h2>
 
-              <div className="mt-5 grid grid-cols-2 gap-3">
-                {[
-                  ["Category", showPreview.category],
-                  ["Level", showPreview.level],
-                  ["File type", showPreview.type],
-                  ["File size", showPreview.size],
-                  ["Status", showPreview.status],
-                  ["Updated", showPreview.updated],
-                ].map(([label, value]) => (
-                  <div
-                    key={label}
-                    className="rounded-xl bg-slate-50 p-3"
-                  >
-                    <p className="text-xs text-slate-400">{label}</p>
-                    <p className="mt-1 break-words text-sm font-semibold text-[#10265F]">
-                      {value}
-                    </p>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-4 rounded-xl border border-slate-100 p-3">
-                <p className="text-xs text-slate-400">Attached file</p>
-                <p className="mt-1 break-all text-sm font-medium text-slate-700">
-                  {showPreview.fileName}
+                <p className="text-xs text-gray-400">
+                  PDF Preview
                 </p>
               </div>
-
-              <p className="mt-4 text-xs leading-5 text-slate-400">
-                This preview displays resource metadata. Actual file preview
-                requires a saved file URL or a connected storage service.
-              </p>
-
-              <button
-                onClick={() => {
-                  openEditModal(showPreview);
-                  setShowPreview(null);
-                }}
-                className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#10265F] px-4 py-3 text-sm font-semibold text-white hover:bg-[#193778]"
-              >
-                <Pencil size={16} />
-                Edit Material
-              </button>
             </div>
+
+            <button
+              type="button"
+              onClick={closePreview}
+              className="shrink-0 rounded-lg p-2 hover:bg-gray-800"
+              aria-label="Close preview"
+            >
+              <X size={21} />
+            </button>
+          </div>
+
+          <div className="flex min-h-0 flex-1 items-center justify-center p-2 sm:p-4">
+            {previewLoading ? (
+              <div className="flex flex-col items-center gap-3 text-white">
+                <Loader2 size={35} className="animate-spin" />
+                <p className="text-sm">Loading PDF preview...</p>
+              </div>
+            ) : previewUrl ? (
+              <iframe
+                title={`PDF preview: ${previewMaterial.title}`}
+                src={previewUrl}
+                className="h-full w-full rounded-lg bg-white"
+              />
+            ) : (
+              <div className="text-center text-white">
+                <AlertCircle size={30} className="mx-auto mb-3" />
+                <p>Unable to load PDF preview.</p>
+              </div>
+            )}
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+// =====================================================
+// SMALL COMPONENTS
+// =====================================================
+
+function StatCard({
+  title,
+  value,
+  description,
+  icon,
+  iconClass,
+}) {
+  return (
+    <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            {title}
+          </p>
+
+          <p className="mt-2 text-2xl font-bold tracking-tight">
+            {value}
+          </p>
+
+          <p className="mt-1 text-xs text-gray-400">
+            {description}
+          </p>
+        </div>
+
+        <div className={`rounded-xl p-3 ${iconClass}`}>
+          {icon}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatusBadge({ status }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${getStatusClasses(
+        status
+      )}`}
+    >
+      {getStatusLabel(status)}
+    </span>
+  );
+}
+
+function ActionButton({
+  children,
+  title,
+  onClick,
+  disabled = false,
+  danger = false,
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      onClick={onClick}
+      disabled={disabled}
+      className={`rounded-lg p-2 transition disabled:cursor-not-allowed disabled:opacity-30 ${
+        danger
+          ? "text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
+          : "text-gray-500 hover:bg-gray-100 hover:text-blue-600 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-blue-400"
+      }`}
+    >
+      {children}
+    </button>
   );
 }

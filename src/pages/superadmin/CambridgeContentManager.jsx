@@ -2,7 +2,18 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Sidebar from "./Sidebar.jsx";
 import Navbar from "./Navbar.jsx";
 import api from "../../api/axiosInstance.js";
-import cmsService from "../../services/super-admin/cmsService.js"
+import cmsService from "../../services/super-admin/cmsService.js";
+import ImportWizard from "./ImportWizard.jsx";
+import {
+  QuestionModal,
+  GroupModal,
+  PartModal,
+  ModuleModal,
+  BandModal,
+  BulkImportModal,
+  PublishPanel,
+  nextQuestionNumber,
+} from "./CmsEditors.jsx";
 import {
   BookOpen,
   Search,
@@ -14,27 +25,20 @@ import {
   Eye,
   Pencil,
   ChevronRight,
-  ChevronLeft,
   X,
-  Save,
-  Filter,
   CheckCircle2,
   AlertCircle,
   Volume2,
-  ListChecks,
   BookMarked,
   ClipboardCheck,
   RefreshCw,
   Layers3,
   GraduationCap,
-  FilePlus2,
   FolderOpen,
   ArrowLeft,
   Upload,
-  Send,
   Loader2,
   BookCopy,
-  CircleHelp,
   Archive,
   Calculator,
 } from "lucide-react";
@@ -45,48 +49,16 @@ import {
 
 const CMS_BASE = "/cms";
 
-const SECTIONS = [
-  "LISTENING",
-  "READING",
-  "WRITING",
-  "SPEAKING",
-];
-
-const QUESTION_TYPES = [
-  "MULTIPLE_CHOICE",
-  "MULTIPLE_SELECT",
-  "TRUE_FALSE_NOT_GIVEN",
-  "YES_NO_NOT_GIVEN",
-  "SHORT_ANSWER",
-  "SENTENCE_COMPLETION",
-  "SUMMARY_COMPLETION",
-  "NOTE_COMPLETION",
-  "FORM_COMPLETION",
-  "TABLE_COMPLETION",
-  "MATCHING",
-  "MATCHING_HEADINGS",
-  "MATCHING_INFORMATION",
-  "MATCHING_FEATURES",
-  "MAP_LABELING",
-  "DIAGRAM_LABELING",
-  "FLOW_CHART_COMPLETION",
-  "GAP_FILL",
-  "ESSAY",
-  "LETTER",
-  "REPORT",
-  "SPEAKING_RESPONSE",
-];
-
-const VERSION_STATUSES = [
-  "DRAFT",
-  "IN_REVIEW",
-  "PUBLISHED",
-  "ARCHIVED",
-];
+const SECTIONS = ["LISTENING", "READING", "WRITING", "SPEAKING"];
 
 const CATEGORY_OPTIONS = [
   { value: "ACADEMIC", label: "Academic" },
   { value: "GENERAL_TRAINING", label: "General Training" },
+];
+
+const TEST_TYPE_OPTIONS = [
+  { value: "PRACTICE", label: "Practice test" },
+  { value: "MOCK", label: "Mock test" },
 ];
 
 const EMPTY_BOOK_FORM = {
@@ -101,6 +73,7 @@ const EMPTY_TEST_FORM = {
   title: "",
   testNumber: 1,
   category: "ACADEMIC",
+  testType: "PRACTICE",
 };
 
 const EMPTY_MODULE_FORM = {
@@ -129,26 +102,10 @@ const EMPTY_QUESTION_FORM = {
   questionType: "MULTIPLE_CHOICE",
   position: 1,
   marks: 1,
-  content: "",
-  acceptedAnswers: "",
+  content: {},
+  acceptedAnswers: [],
   explanation: "",
 };
-
-const EMPTY_BAND_FORM = {
-  section: "LISTENING",
-  category: "ACADEMIC",
-  payload: "",
-};
-
-// Adjust this template to match your backend band-conversion DTO.
-const BAND_TEMPLATE = `{
-  "section": "LISTENING",
-  "category": "ACADEMIC",
-  "mappings": [
-    { "minScore": 39, "maxScore": 40, "band": 9 },
-    { "minScore": 37, "maxScore": 38, "band": 8.5 }
-  ]
-}`;
 
 /* =========================================================
    HELPERS
@@ -205,19 +162,6 @@ const extractItems = (data, key) => {
   if (Array.isArray(data?.items)) return data.items;
   return [];
 };
-
-const parseJsonField = (value, fallback = {}) => {
-  if (!value?.trim()) return fallback;
-
-  try {
-    return JSON.parse(value);
-  } catch {
-    throw new Error("Please enter valid JSON.");
-  }
-};
-
-const stringifyJson = (value) =>
-  value ? JSON.stringify(value, null, 2) : "";
 
 /* =========================================================
    DARK MODE STYLES
@@ -312,6 +256,26 @@ const darkModeStyles = `
     background-color: #211E27 !important;
     color: #FFFFFF;
   }
+
+  .cambridge-content-manager :is(button, a, input, select, textarea):focus-visible {
+    outline: 3px solid rgba(59, 130, 246, .35);
+    outline-offset: 2px;
+  }
+
+  .cambridge-content-manager button:disabled {
+    cursor: not-allowed;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cambridge-content-manager *,
+    .cambridge-content-manager *::before,
+    .cambridge-content-manager *::after {
+      scroll-behavior: auto !important;
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+    }
+  }
 `;
 
 /* =========================================================
@@ -330,9 +294,7 @@ function StatCard({ icon: Icon, title, value, note, color = "blue" }) {
     <div className="rounded-2xl border border-[#E9EEFA] bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5 dark:border-[#3B3441] dark:bg-[#211E27]">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs text-[#7183A7] dark:text-[#B0A5BD]">
-            {title}
-          </p>
+          <p className="text-xs text-[#7183A7] dark:text-[#B0A5BD]">{title}</p>
           <h3 className="mt-2 text-2xl font-extrabold text-[#10265F] dark:text-white">
             {value}
           </h3>
@@ -343,9 +305,7 @@ function StatCard({ icon: Icon, title, value, note, color = "blue" }) {
         </div>
       </div>
 
-      <p className="mt-3 text-[11px] text-[#8A9ABB] dark:text-[#B0A5BD]">
-        {note}
-      </p>
+      <p className="mt-3 text-[11px] text-[#8A9ABB] dark:text-[#B0A5BD]">{note}</p>
     </div>
   );
 }
@@ -364,13 +324,9 @@ function SectionHeading({ title, description, action }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 className="text-base font-bold text-[#10265F] dark:text-white">
-          {title}
-        </h2>
+        <h2 className="text-base font-bold text-[#10265F] dark:text-white">{title}</h2>
         {description && (
-          <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
-            {description}
-          </p>
+          <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">{description}</p>
         )}
       </div>
       {action}
@@ -384,9 +340,7 @@ function EmptyState({ icon: Icon = FolderOpen, title, description, action }) {
       <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
         <Icon size={25} />
       </div>
-      <h3 className="mt-4 text-sm font-bold text-[#10265F] dark:text-white">
-        {title}
-      </h3>
+      <h3 className="mt-4 text-sm font-bold text-[#10265F] dark:text-white">{title}</h3>
       <p className="mt-2 max-w-md text-xs leading-5 text-[#8A9ABB] dark:text-[#B0A5BD]">
         {description}
       </p>
@@ -416,13 +370,9 @@ function Modal({ title, description, onClose, children, footer }) {
       <div className="cms-modal flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-[#3B3441]">
           <div>
-            <h2 className="text-lg font-extrabold text-[#10265F] dark:text-white">
-              {title}
-            </h2>
+            <h2 className="text-lg font-extrabold text-[#10265F] dark:text-white">{title}</h2>
             {description && (
-              <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
-                {description}
-              </p>
+              <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">{description}</p>
             )}
           </div>
           <button
@@ -473,6 +423,7 @@ export default function CambridgeContentManager() {
   const [modalType, setModalType] = useState(null);
   const [form, setForm] = useState({});
   const [formError, setFormError] = useState("");
+  const [showImport, setShowImport] = useState(false);
 
   /* -------------------------------------------------------
      LOAD BOOKS
@@ -484,10 +435,7 @@ export default function CambridgeContentManager() {
 
     try {
       const response = await api.get(`${CMS_BASE}/books`, {
-        params: {
-          page: 1,
-          limit: 100,
-        },
+        params: { page: 1, limit: 100 },
       });
 
       const data = getData(response);
@@ -504,7 +452,7 @@ export default function CambridgeContentManager() {
   }, [loadBooks]);
 
   /* -------------------------------------------------------
-     LOAD BOOK DETAILS
+     LOAD BOOK / TEST / VERSION DETAILS
   ------------------------------------------------------- */
 
   const openBook = async (book) => {
@@ -520,19 +468,13 @@ export default function CambridgeContentManager() {
     try {
       const response = await api.get(`${CMS_BASE}/books/${book.id}`);
       const data = getData(response);
-      const bookDetails = data.book || data;
-
-      setSelectedBook(bookDetails);
+      setSelectedBook(data.book || data);
     } catch (requestError) {
       setError(getErrorMessage(requestError));
     } finally {
       setDetailLoading(false);
     }
   };
-
-  /* -------------------------------------------------------
-     LOAD TEST DETAILS
-  ------------------------------------------------------- */
 
   const openTest = async (test) => {
     setSelectedTest(test);
@@ -554,28 +496,17 @@ export default function CambridgeContentManager() {
     }
   };
 
-  /* -------------------------------------------------------
-     LOAD VERSION DETAILS
-  ------------------------------------------------------- */
-
+  // Reloads the version. Keeps the success banner so "saved" messages survive the refresh.
   const openVersion = async (version) => {
     setSelectedVersion(version);
     setVersionDetails(null);
     setValidationResult(null);
     setDetailLoading(true);
     setError("");
-    setSuccess("");
 
     try {
-      const response = await api.get(
-        `${CMS_BASE}/test-versions/${version.id}`
-      );
-
+      const response = await api.get(`${CMS_BASE}/test-versions/${version.id}`);
       const data = getData(response);
-
-      console.log("VERSION RESPONSE:", response.data);   // ← add this
-      console.log("PARSED:", data);
-
 
       setVersionDetails(
         data.version && typeof data.version === "object" ? data.version : data
@@ -636,10 +567,7 @@ export default function CambridgeContentManager() {
   };
 
   const updateForm = (key, value) => {
-    setForm((previous) => ({
-      ...previous,
-      [key]: value,
-    }));
+    setForm((previous) => ({ ...previous, [key]: value }));
   };
 
   /* -------------------------------------------------------
@@ -662,8 +590,8 @@ export default function CambridgeContentManager() {
       title: selectedTest.title || "",
       testNumber: selectedTest.testNumber ?? 1,
       category: selectedTest.category || "ACADEMIC",
+      testType: selectedTest.testType || "PRACTICE",
     });
-
   const openEditModule = async (module) => {
     try {
       const response = await cmsService.getTestModuleById(module.id);
@@ -674,7 +602,7 @@ export default function CambridgeContentManager() {
         section: item.section || module.section,
         position: item.position ?? 1,
         durationSeconds: item.durationSeconds ?? 1800,
-        instructions: stringifyJson(item.instructions),
+        instructions: item.instructions,
       });
     } catch (requestError) {
       setError(getErrorMessage(requestError));
@@ -692,7 +620,7 @@ export default function CambridgeContentManager() {
         title: item.title || "",
         position: item.position ?? 1,
         audioAssetKey: item.audioAssetKey || "",
-        instructions: stringifyJson(item.instructions),
+        instructions: item.instructions,
       });
     } catch (requestError) {
       setError(getErrorMessage(requestError));
@@ -709,11 +637,8 @@ export default function CambridgeContentManager() {
         partId: item.testPartId,
         title: item.title || "",
         position: item.position ?? 1,
-        passage:
-          typeof item.passage === "string"
-            ? item.passage
-            : stringifyJson(item.passage),
-        instructions: stringifyJson(item.instructions),
+        passage: item.passage,
+        instructions: item.instructions,
       });
     } catch (requestError) {
       setError(getErrorMessage(requestError));
@@ -734,11 +659,9 @@ export default function CambridgeContentManager() {
         questionType: item.questionType || question.questionType,
         position: item.position ?? 1,
         marks: item.marks ?? 1,
-        content: JSON.stringify(item.content ?? {}, null, 2),
+        content: item.content ?? {},
         answerKeyId: key?.id || "",
-        acceptedAnswers: key?.acceptedAnswers
-          ? JSON.stringify(key.acceptedAnswers, null, 2)
-          : "",
+        acceptedAnswers: key?.acceptedAnswers ?? [],
         explanation: key?.explanation?.text || "",
       });
     } catch (requestError) {
@@ -764,7 +687,8 @@ export default function CambridgeContentManager() {
         title: form.title.trim(),
         bookNumber: form.bookNumber ? Number(form.bookNumber) : undefined,
         publisher: form.publisher?.trim() || undefined,
-        category: form.category || undefined,
+        category: form.category || selectedBook.category || "ACADEMIC",
+        testType: form.testType || "PRACTICE",
         isActive: Boolean(form.isActive),
       };
 
@@ -784,9 +708,7 @@ export default function CambridgeContentManager() {
         await openBook(selectedBook);
       }
 
-      setSuccess(
-        isEdit ? "Book updated successfully." : "Book created successfully."
-      );
+      setSuccess(isEdit ? "Book updated successfully." : "Book created successfully.");
     } catch (requestError) {
       setFormError(getErrorMessage(requestError));
     } finally {
@@ -812,6 +734,7 @@ export default function CambridgeContentManager() {
         title: form.title.trim(),
         testNumber: Number(form.testNumber),
         category: form.category || selectedBook.category || "ACADEMIC",
+        testType: form.testType || "PRACTICE",
       };
 
       const isEdit = Boolean(form.id);
@@ -831,9 +754,7 @@ export default function CambridgeContentManager() {
         await openBook(selectedBook);
       }
 
-      setSuccess(
-        isEdit ? "Test updated successfully." : "Test created successfully."
-      );
+      setSuccess(isEdit ? "Test updated successfully." : "Test created successfully.");
     } catch (requestError) {
       setFormError(getErrorMessage(requestError));
     } finally {
@@ -890,40 +811,18 @@ export default function CambridgeContentManager() {
   };
 
   /* -------------------------------------------------------
-     CREATE / UPDATE MODULE
+     SAVE MODULE / PART / GROUP
+     (the modals build the payload, these just send it)
   ------------------------------------------------------- */
 
-  const createModule = async () => {
+  const run = async (request, successMessage) => {
     setSaving(true);
     setFormError("");
 
     try {
-      const instructions = parseJsonField(form.instructions, {});
-
-      const payload = {
-        section: form.section,
-        position: Number(form.position),
-        durationSeconds: Number(form.durationSeconds),
-        instructions,
-      };
-
-      const isEdit = Boolean(form.id);
-
-      if (isEdit) {
-        await cmsService.updateTestModule(form.id, payload);
-      } else {
-        await api.post(`${CMS_BASE}/test-modules`, {
-          testVersionId: selectedVersion.id,
-          ...payload,
-        });
-      }
-
+      await request();
       closeModal();
-      setSuccess(
-        isEdit
-          ? `${formatSection(form.section)} module updated.`
-          : `${formatSection(form.section)} module created.`
-      );
+      setSuccess(successMessage);
       await openVersion(selectedVersion);
     } catch (requestError) {
       setFormError(getErrorMessage(requestError));
@@ -932,159 +831,98 @@ export default function CambridgeContentManager() {
     }
   };
 
+  const saveModule = (payload) =>
+    run(
+      () =>
+        form.id
+          ? cmsService.updateTestModule(form.id, payload)
+          : api.post(`${CMS_BASE}/test-modules`, {
+            testVersionId: selectedVersion.id,
+            ...payload,
+          }),
+      form.id
+        ? `${formatSection(payload.section)} section updated.`
+        : `${formatSection(payload.section)} section added.`
+    );
+
+  const savePart = (payload) =>
+    run(
+      () =>
+        form.id
+          ? cmsService.updateTestPart(form.id, payload)
+          : api.post(`${CMS_BASE}/test-parts`, {
+            testModuleId: form.moduleId,
+            ...payload,
+          }),
+      form.id ? "Part updated." : "Part added."
+    );
+
+  const saveGroup = (payload) =>
+    run(
+      () =>
+        form.id
+          ? cmsService.updateQuestionGroup(form.id, payload)
+          : api.post(`${CMS_BASE}/question-groups`, {
+            testPartId: form.partId,
+            ...payload,
+          }),
+      form.id ? "Question group updated." : "Question group added."
+    );
+
   /* -------------------------------------------------------
-     CREATE / UPDATE PART
+     SAVE QUESTION + ANSWER KEY
   ------------------------------------------------------- */
 
-  const createPart = async () => {
+  const saveQuestion = async ({ question, key, addAnother }) => {
     setSaving(true);
     setFormError("");
 
     try {
-      const instructions = parseJsonField(form.instructions, null);
-
-      const payload = {
-        title: (form.title || "").trim(),
-        position: Number(form.position),
-        instructions,
-        audioAssetKey: form.audioAssetKey?.trim() || null,
-      };
-
-      const isEdit = Boolean(form.id);
-
-      if (isEdit) {
-        await cmsService.updateTestPart(form.id, payload);
-      } else {
-        await api.post(`${CMS_BASE}/test-parts`, {
-          testModuleId: form.moduleId,
-          ...payload,
-        });
-      }
-
-      closeModal();
-      setSuccess(
-        isEdit ? "Part updated successfully." : "Part created successfully."
-      );
-      await openVersion(selectedVersion);
-    } catch (requestError) {
-      setFormError(getErrorMessage(requestError));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  /* -------------------------------------------------------
-     CREATE / UPDATE QUESTION GROUP
-  ------------------------------------------------------- */
-
-  const createGroup = async () => {
-    setSaving(true);
-    setFormError("");
-
-    try {
-      const instructions = parseJsonField(form.instructions, null);
-      const passage = parseJsonField(form.passage, null);
-
-      const payload = {
-        title: form.title?.trim() || null,
-        position: Number(form.position),
-        instructions,
-        passage,
-      };
-
-      const isEdit = Boolean(form.id);
-
-      if (isEdit) {
-        await cmsService.updateQuestionGroup(form.id, payload);
-      } else {
-        await api.post(`${CMS_BASE}/question-groups`, {
-          testPartId: form.partId,
-          ...payload,
-        });
-      }
-
-      closeModal();
-      setSuccess(
-        isEdit
-          ? "Question group updated successfully."
-          : "Question group created successfully."
-      );
-      await openVersion(selectedVersion);
-    } catch (requestError) {
-      setFormError(getErrorMessage(requestError));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  /* -------------------------------------------------------
-     CREATE / UPDATE QUESTION + ANSWER KEY
-  ------------------------------------------------------- */
-
-  const createQuestion = async () => {
-    setSaving(true);
-    setFormError("");
-
-    try {
-      const content = parseJsonField(form.content, null);
-
-      if (!content || typeof content !== "object") {
-        throw new Error("Question content must be a valid JSON object.");
-      }
-
-      const questionPayload = {
-        questionGroupId: form.groupId || null,
-        questionNumber: Number(form.questionNumber),
-        questionType: form.questionType,
-        content,
-        marks: Number(form.marks),
-        position: Number(form.position),
-      };
-
       const isEdit = Boolean(form.id);
       let questionId = form.id;
 
       if (isEdit) {
-        await cmsService.updateQuestion(form.id, questionPayload);
+        await cmsService.updateQuestion(form.id, question);
       } else {
-        const questionResponse = await api.post(`${CMS_BASE}/questions`, {
+        const response = await api.post(`${CMS_BASE}/questions`, {
           testPartId: form.partId,
-          ...questionPayload,
+          ...question,
         });
-
-        const questionData = getData(questionResponse);
-        const question = questionData.question || questionData;
-        questionId = question.id;
+        const data = getData(response);
+        questionId = (data.question || data).id;
       }
 
-      if (form.acceptedAnswers?.trim()) {
-        const acceptedAnswers = parseJsonField(form.acceptedAnswers, null);
-
-        const keyPayload = {
-          acceptedAnswers,
-          explanation: form.explanation?.trim()
-            ? { text: form.explanation.trim() }
-            : null,
-          markingRules: null,
-        };
+      if (key) {
+        const keyPayload = { ...key, markingRules: null };
 
         if (form.answerKeyId) {
           await cmsService.updateAnswerKey(form.answerKeyId, keyPayload);
         } else {
-          await api.post(`${CMS_BASE}/answer-keys`, {
-            questionId,
-            ...keyPayload,
-          });
+          await api.post(`${CMS_BASE}/answer-keys`, { questionId, ...keyPayload });
         }
       }
 
-      closeModal();
-      setSuccess(
-        isEdit
-          ? "Question updated successfully."
-          : "Question created successfully."
-      );
+      // Refresh the list (this also clears any old validation result).
       await openVersion(selectedVersion);
+
+      if (addAnother && !isEdit) {
+        const next = Number(question.questionNumber) + 1;
+
+        openModal("question", {
+          ...EMPTY_QUESTION_FORM,
+          partId: form.partId,
+          groupId: question.questionGroupId || "",
+          questionType: question.questionType,
+          questionNumber: next,
+          position: next,
+          marks: question.marks,
+          _k: Date.now(), // forces a fresh form
+        });
+        setSuccess(`Question ${question.questionNumber} saved.`);
+      } else {
+        closeModal();
+        setSuccess(isEdit ? "Question updated successfully." : "Question added successfully.");
+      }
     } catch (requestError) {
       setFormError(getErrorMessage(requestError));
     } finally {
@@ -1096,23 +934,12 @@ export default function CambridgeContentManager() {
      BAND CONVERSION
   ------------------------------------------------------- */
 
-  const submitBandConversion = async () => {
+  const saveBand = async (payload) => {
     setSaving(true);
     setFormError("");
 
     try {
-      const payload = parseJsonField(form.payload, null);
-
-      if (!payload || typeof payload !== "object") {
-        throw new Error("Band conversion must be a valid JSON object.");
-      }
-
-      const response = await cmsService.createBandConversion({
-        ...payload,
-        section: payload.section || form.section,
-        category: payload.category || form.category,
-      });
-
+      const response = await cmsService.createBandConversion(payload);
       setBandResult(unwrap(response, "bandConversion"));
       closeModal();
       setSuccess("Band conversion saved successfully.");
@@ -1140,33 +967,14 @@ export default function CambridgeContentManager() {
      BULK IMPORT
   ------------------------------------------------------- */
 
-  const handleImportFile = (event) => {
-    const file = event.target.files?.[0];
-
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = () => updateForm("json", String(reader.result || ""));
-    reader.readAsText(file);
-  };
-
-  const submitBulkImport = async () => {
+  const importTest = async (payload) => {
     setSaving(true);
     setFormError("");
-
     try {
-      const payload = parseJsonField(form.json, null);
-
-      if (!payload) {
-        throw new Error("Paste or upload the import JSON first.");
-      }
-
       await cmsService.bulkImportTest(payload);
-
-      closeModal();
-      setSaving(false);
+      setShowImport(false);
       await loadBooks();
-      setSuccess("Bulk import completed successfully.");
+      setSuccess("Test imported successfully.");
     } catch (requestError) {
       setFormError(getErrorMessage(requestError));
     } finally {
@@ -1175,7 +983,7 @@ export default function CambridgeContentManager() {
   };
 
   /* -------------------------------------------------------
-     VALIDATE VERSION
+     VALIDATE + PUBLISH VERSION
   ------------------------------------------------------- */
 
   const validateVersion = async () => {
@@ -1192,8 +1000,8 @@ export default function CambridgeContentManager() {
       setValidationResult(data);
       setSuccess(
         data.valid
-          ? "Version validation passed."
-          : "Validation completed. Please review the errors."
+          ? "Validation passed. You can publish this version."
+          : "Validation found problems. Fix them and validate again."
       );
     } catch (requestError) {
       const responseData = requestError?.response?.data;
@@ -1204,13 +1012,9 @@ export default function CambridgeContentManager() {
     }
   };
 
-  /* -------------------------------------------------------
-     PUBLISH VERSION
-  ------------------------------------------------------- */
-
   const publishVersion = async () => {
     const confirmed = window.confirm(
-      "Are you sure you want to publish this test version?"
+      "Publish this test version? Students will be able to take it."
     );
 
     if (!confirmed) return;
@@ -1220,9 +1024,7 @@ export default function CambridgeContentManager() {
     setSuccess("");
 
     try {
-      await api.post(
-        `${CMS_BASE}/test-versions/${selectedVersion.id}/publish`
-      );
+      await api.post(`${CMS_BASE}/test-versions/${selectedVersion.id}/publish`);
 
       setSuccess("Test version published successfully.");
       await openTest(selectedTest);
@@ -1246,9 +1048,7 @@ export default function CambridgeContentManager() {
         book.title?.toLowerCase().includes(query) ||
         String(book.bookNumber || "").includes(query);
 
-      const matchesCategory =
-        categoryFilter === "ALL" ||
-        book.category === categoryFilter;
+      const matchesCategory = categoryFilter === "ALL" || book.category === categoryFilter;
 
       const matchesStatus =
         statusFilter === "ALL" ||
@@ -1265,77 +1065,89 @@ export default function CambridgeContentManager() {
   const tests = getArray(selectedBook?.tests);
   const versions = getArray(selectedTest?.versions);
 
-  const modules = getArray(
-    versionDetails?.modules || versionDetails?.testModules
-  );
+  const modules = getArray(versionDetails?.modules || versionDetails?.testModules);
 
   const activeBookCount = books.filter((book) => book.isActive).length;
 
   const publishedVersionCount = books.reduce((total, book) => {
-    const bookTests = getArray(book.tests);
-
     return (
       total +
-      bookTests.reduce(
+      getArray(book.tests).reduce(
         (testTotal, test) =>
           testTotal +
-          getArray(test.versions).filter(
-            (version) => version.status === "PUBLISHED"
-          ).length,
+          getArray(test.versions).filter((version) => version.status === "PUBLISHED").length,
         0
       )
     );
   }, 0);
 
-  const moduleCount = modules.length;
+  const isDraft = (versionDetails?.status || selectedVersion?.status) === "DRAFT";
 
-  const isDraft = selectedVersion?.status === "DRAFT";
+  const groupsForPart = (partId) => {
+    const part = modules
+      .flatMap((module) => getArray(module.parts))
+      .find((item) => item.id === partId);
+
+    return getArray(part?.questionGroups || part?.groups);
+  };
+
+  const startNewQuestion = (partId, groupId = "") => {
+    const next = nextQuestionNumber(modules, partId);
+
+    openModal("question", {
+      ...EMPTY_QUESTION_FORM,
+      partId,
+      groupId,
+      questionNumber: next,
+      position: next,
+    });
+  };
 
   /* -------------------------------------------------------
      QUESTION ROW RENDERER
   ------------------------------------------------------- */
 
   const renderQuestionRow = (question) => (
-  <div
-    key={question.id}
-    onClick={() => openEditQuestion(question)}
-    className="mt-2 flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border-t border-slate-100 px-1 pt-2 transition hover:bg-[#F8FAFF] dark:border-[#3B3441] dark:hover:bg-[#29242F]"
-  >
-    <span className="text-[10px] font-semibold text-[#10265F] dark:text-white">
-      Question {question.questionNumber}
-    </span>
-
-    <div className="flex items-center gap-3">
-      <span className="text-[10px] text-[#8A9ABB] dark:text-[#B0A5BD]">
-        {formatSection(question.questionType)}
+    <div
+      key={question.id}
+      onClick={() => openEditQuestion(question)}
+      className="mt-2 flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border-t border-slate-100 px-1 pt-2 transition hover:bg-[#F8FAFF] dark:border-[#3B3441] dark:hover:bg-[#29242F]"
+    >
+      <span className="text-[10px] font-semibold text-[#10265F] dark:text-white">
+        Question {question.questionNumber}
       </span>
 
-      {question.answerKey || question.hasAnswerKey ? (
-        <span title="Answer key added">
-          <CheckCircle2 size={13} className="text-emerald-500" />
+      <div className="flex items-center gap-3">
+        <span className="text-[10px] text-[#8A9ABB] dark:text-[#B0A5BD]">
+          {formatSection(question.questionType)}
         </span>
-      ) : (
-        <span title="No answer key">
-          <AlertCircle size={13} className="text-amber-500" />
-        </span>
-      )}
 
-      <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-        {isDraft ? (
-          <>
-            <Pencil size={12} className="mr-1 inline" />
-            Edit
-          </>
+        {question.answerKey || question.hasAnswerKey ? (
+          <span title="Answer key added">
+            <CheckCircle2 size={13} className="text-emerald-500" />
+          </span>
         ) : (
-          <>
-            <Eye size={12} className="mr-1 inline" />
-            View
-          </>
+          <span title="No answer key">
+            <AlertCircle size={13} className="text-amber-500" />
+          </span>
         )}
-      </span>
+
+        <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+          {isDraft ? (
+            <>
+              <Pencil size={12} className="mr-1 inline" />
+              Edit
+            </>
+          ) : (
+            <>
+              <Eye size={12} className="mr-1 inline" />
+              View
+            </>
+          )}
+        </span>
+      </div>
     </div>
-  </div>
-);
+  );
 
   /* =========================================================
      RENDER
@@ -1351,1016 +1163,966 @@ export default function CambridgeContentManager() {
         <Navbar />
 
         <main className="min-w-0 flex-1 space-y-5 overflow-x-hidden p-3 sm:p-5 lg:p-6">
+          {showImport ? (
+            <ImportWizard
+              saving={saving}
+              error={formError}
+              onCancel={() => setShowImport(false)}
+              onImport={importTest}
+            />
+          ) : (
+            <>
+              {/* PAGE HEADER */}
 
-          {/* PAGE HEADER */}
-
-          <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-            <div className="min-w-0">
-              <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-[#7183A7] dark:text-[#B0A5BD]">
-                <span>Super Admin</span>
-                <span>›</span>
-                <span>Content Management</span>
-                {selectedBook && (
-                  <>
+              <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                <div className="min-w-0">
+                  <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-[#7183A7] dark:text-[#B0A5BD]">
+                    <span>Super Admin</span>
                     <span>›</span>
-                    <button type="button" onClick={goToBooks} className="hover:text-blue-600">
-                      Books
+                    <span>Content Management</span>
+                    {selectedBook && (
+                      <>
+                        <span>›</span>
+                        <button type="button" onClick={goToBooks} className="hover:text-blue-600">
+                          Books
+                        </button>
+                        <span>›</span>
+                        <span className="text-[#10265F] dark:text-white">
+                          {getBookName(selectedBook)}
+                        </span>
+                      </>
+                    )}
+                    {selectedTest && (
+                      <>
+                        <span>›</span>
+                        <span className="text-[#10265F] dark:text-white">{selectedTest.title}</span>
+                      </>
+                    )}
+                    {selectedVersion && (
+                      <>
+                        <span>›</span>
+                        <span className="text-[#10265F] dark:text-white">
+                          Version {selectedVersion.versionNumber || selectedVersion.version || ""}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <h1 className="text-2xl font-extrabold tracking-tight text-[#10265F] sm:text-3xl dark:text-white">
+                    Cambridge <span className="text-[#FF2454]">Content Manager</span>
+                  </h1>
+
+                  <p className="mt-2 max-w-2xl text-sm leading-6 text-[#7183A7] dark:text-[#B0A5BD]">
+                    Manage Cambridge books, IELTS tests, test versions, modules, passages,
+                    questions and answer keys.
+                  </p>
+                </div>
+
+                {!selectedBook && (
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openModal("band", {})}
+                      className="flex items-center gap-2 rounded-xl border border-[#E4EAF8] bg-white px-3 py-3 text-xs font-semibold text-[#506995] transition hover:bg-slate-50 dark:border-[#3B3441] dark:bg-[#211E27] dark:text-[#B0A5BD]"
+                    >
+                      <Calculator size={15} />
+                      Band conversion
                     </button>
-                  </>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormError("");
+                        setShowImport(true);
+                      }}
+                      className="flex items-center gap-2 rounded-xl border border-[#E4EAF8] bg-white px-3 py-3 text-xs font-semibold text-[#506995] transition hover:bg-slate-50 dark:border-[#3B3441] dark:bg-[#211E27] dark:text-[#B0A5BD]"
+                    >
+                      <Upload size={15} />
+                      Bulk import
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openModal("book", EMPTY_BOOK_FORM)}
+                      className="flex items-center justify-center gap-2 rounded-xl bg-[#FF2454] px-4 py-3 text-sm font-semibold text-white shadow-md shadow-rose-100 transition hover:bg-rose-600"
+                    >
+                      <Plus size={17} />
+                      Add Book
+                    </button>
+                  </div>
                 )}
-                {selectedBook && (
-                  <>
-                    <span>›</span>
-                    <span className="text-[#10265F] dark:text-white">
-                      {getBookName(selectedBook)}
-                    </span>
-                  </>
-                )}
-                {selectedTest && (
-                  <>
-                    <span>›</span>
-                    <span className="text-[#10265F] dark:text-white">
-                      {selectedTest.title}
-                    </span>
-                  </>
-                )}
-                {selectedVersion && (
-                  <>
-                    <span>›</span>
-                    <span className="text-[#10265F] dark:text-white">
-                      Version {selectedVersion.versionNumber || selectedVersion.version || ""}
-                    </span>
-                  </>
-                )}
-              </div>
+              </section>
 
-              <h1 className="text-2xl font-extrabold tracking-tight text-[#10265F] sm:text-3xl dark:text-white">
-                Cambridge{" "}
-                <span className="text-[#FF2454]">Content Manager</span>
-              </h1>
+              {/* ALERTS */}
 
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-[#7183A7] dark:text-[#B0A5BD]">
-                Manage Cambridge books, IELTS tests, test versions, modules,
-                passages, questions and answer keys.
-              </p>
-            </div>
-
-            {!selectedBook && (
-              <div className="flex shrink-0 flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    openModal("band", { ...EMPTY_BAND_FORM, payload: BAND_TEMPLATE })
-                  }
-                  className="flex items-center gap-2 rounded-xl border border-[#E4EAF8] bg-white px-3 py-3 text-xs font-semibold text-[#506995] transition hover:bg-slate-50 dark:border-[#3B3441] dark:bg-[#211E27] dark:text-[#B0A5BD]"
-                >
-                  <Calculator size={15} />
-                  Band conversion
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openModal("bulk", { json: "" })}
-                  className="flex items-center gap-2 rounded-xl border border-[#E4EAF8] bg-white px-3 py-3 text-xs font-semibold text-[#506995] transition hover:bg-slate-50 dark:border-[#3B3441] dark:bg-[#211E27] dark:text-[#B0A5BD]"
-                >
-                  <Upload size={15} />
-                  Bulk import
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openModal("book", EMPTY_BOOK_FORM)}
-                  className="flex items-center justify-center gap-2 rounded-xl bg-[#FF2454] px-4 py-3 text-sm font-semibold text-white shadow-md shadow-rose-100 transition hover:bg-rose-600"
-                >
-                  <Plus size={17} />
-                  Add Book
-                </button>
-              </div>
-            )}
-          </section>
-
-          {/* ALERTS */}
-
-          {error && (
-            <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-400">
-              <AlertCircle size={18} className="mt-0.5 shrink-0" />
-              <p className="min-w-0 flex-1">{error}</p>
-              <button type="button" onClick={() => setError("")}>
-                <X size={16} />
-              </button>
-            </div>
-          )}
-
-          {success && (
-            <div className="flex items-start gap-3 rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-400">
-              <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
-              <p className="min-w-0 flex-1">{success}</p>
-              <button type="button" onClick={() => setSuccess("")}>
-                <X size={16} />
-              </button>
-            </div>
-          )}
-
-          {/* BAND CONVERSION RESULT */}
-
-          {bandResult && (
-            <section className="rounded-2xl border border-[#E9EEFA] bg-white p-4 shadow-sm sm:p-5 dark:border-[#3B3441] dark:bg-[#211E27]">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h3 className="text-sm font-bold text-[#10265F] dark:text-white">
-                  Band conversion
-                </h3>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={lookupBandConversion}
-                    className="text-xs font-semibold text-blue-600 dark:text-blue-400"
-                  >
-                    Look up by ID
-                  </button>
-                  <button type="button" onClick={() => setBandResult(null)} aria-label="Close band conversion">
+              {error && (
+                <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-400">
+                  <AlertCircle size={18} className="mt-0.5 shrink-0" />
+                  <p className="min-w-0 flex-1">{error}</p>
+                  <button type="button" onClick={() => setError("")} aria-label="Dismiss">
                     <X size={16} />
                   </button>
                 </div>
-              </div>
-              <pre className="mt-3 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#F8FAFF] p-3 text-[11px] text-[#506995] dark:bg-[#19171E] dark:text-[#B0A5BD]">
-                {JSON.stringify(bandResult, null, 2)}
-              </pre>
-            </section>
-          )}
+              )}
 
-          {/* =================================================
+              {success && (
+                <div className="flex items-start gap-3 rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-400">
+                  <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
+                  <p className="min-w-0 flex-1">{success}</p>
+                  <button type="button" onClick={() => setSuccess("")} aria-label="Dismiss">
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+
+              {/* BAND CONVERSION RESULT */}
+
+              {bandResult && (
+                <section className="rounded-2xl border border-[#E9EEFA] bg-white p-4 shadow-sm sm:p-5 dark:border-[#3B3441] dark:bg-[#211E27]">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h3 className="text-sm font-bold text-[#10265F] dark:text-white">
+                      Band conversion
+                    </h3>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={lookupBandConversion}
+                        className="text-xs font-semibold text-blue-600 dark:text-blue-400"
+                      >
+                        Look up by ID
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBandResult(null)}
+                        aria-label="Close band conversion"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  </div>
+                  <pre className="mt-3 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#F8FAFF] p-3 text-[11px] text-[#506995] dark:bg-[#19171E] dark:text-[#B0A5BD]">
+                    {JSON.stringify(bandResult, null, 2)}
+                  </pre>
+                </section>
+              )}
+
+              {/* =================================================
               BOOK LIBRARY
           ================================================= */}
 
-          {!selectedBook && (
-            <>
-              <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard
-                  icon={BookOpen}
-                  title="Total Books"
-                  value={books.length}
-                  note="Books in CMS catalog"
-                  color="blue"
-                />
-                <StatCard
-                  icon={CircleCheck}
-                  title="Active Books"
-                  value={activeBookCount}
-                  note="Books currently active"
-                  color="green"
-                />
-                <StatCard
-                  icon={ClipboardCheck}
-                  title="Published Versions"
-                  value={publishedVersionCount}
-                  note="Published versions in loaded book data"
-                  color="purple"
-                />
-                <StatCard
-                  icon={Layers3}
-                  title="Available Books"
-                  value={filteredBooks.length}
-                  note="Books matching your filters"
-                  color="pink"
-                />
-              </section>
-
-              <section className="rounded-2xl border border-[#E9EEFA] bg-white p-4 shadow-sm sm:p-5 dark:border-[#3B3441] dark:bg-[#211E27]">
-                <SectionHeading
-                  title="Cambridge Book Library"
-                  description="Select a book card to open its tests and versions."
-                  action={
-                    <button
-                      type="button"
-                      onClick={loadBooks}
-                      disabled={loading}
-                      className="flex items-center gap-2 rounded-xl border border-[#E4EAF8] px-3 py-2 text-xs font-semibold text-[#506995] transition hover:bg-slate-50 disabled:opacity-50 dark:border-[#3B3441] dark:text-[#B0A5BD] dark:hover:bg-[#302A36]"
-                    >
-                      <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-                      Refresh
-                    </button>
-                  }
-                />
-
-                <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                  <div className="relative sm:col-span-2 xl:col-span-1">
-                    <Search
-                      size={16}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A9ABB]"
-                    />
-                    <input
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                      placeholder="Search Cambridge books..."
-                      className={`${inputClass} pl-9`}
-                    />
-                  </div>
-
-                  <select
-                    value={categoryFilter}
-                    onChange={(event) => setCategoryFilter(event.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="ALL">All Categories</option>
-                    {CATEGORY_OPTIONS.map((category) => (
-                      <option key={category.value} value={category.value}>
-                        {category.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={statusFilter}
-                    onChange={(event) => setStatusFilter(event.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="ALL">All Statuses</option>
-                    <option value="ACTIVE">Active</option>
-                    <option value="INACTIVE">Inactive</option>
-                  </select>
-                </div>
-
-                {loading ? (
-                  <div className="flex items-center justify-center py-20 text-sm text-[#7183A7] dark:text-[#B0A5BD]">
-                    <Loader2 size={20} className="mr-2 animate-spin" />
-                    Loading books...
-                  </div>
-                ) : filteredBooks.length === 0 ? (
-                  <div className="mt-5">
-                    <EmptyState
-                      icon={BookOpen}
-                      title="No books found"
-                      description={
-                        books.length
-                          ? "Try changing your search or filters."
-                          : "Your CMS catalog is empty. Create your first Cambridge book to get started."
-                      }
-                      action={
-                        books.length === 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => openModal("book", EMPTY_BOOK_FORM)}
-                            className="rounded-xl bg-[#FF2454] px-4 py-2.5 text-xs font-semibold text-white"
-                          >
-                            <Plus size={14} className="mr-1 inline" />
-                            Create First Book
-                          </button>
-                        ) : null
-                      }
-                    />
-                  </div>
-                ) : (
-                  <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                    {filteredBooks.map((book) => (
-                      <button
-                        type="button"
-                        key={book.id}
-                        onClick={() => openBook(book)}
-                        className="group relative overflow-hidden rounded-2xl border border-[#E9EEFA] bg-white p-4 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:border-blue-200 hover:shadow-lg dark:border-[#3B3441] dark:bg-[#211E27] dark:hover:border-blue-800"
-                      >
-                        <div className="absolute right-0 top-0 h-24 w-24 rounded-bl-full bg-blue-50/80 transition group-hover:scale-125 dark:bg-blue-950/20" />
-
-                        <div className="relative flex items-start justify-between gap-3">
-                          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-100 text-blue-700 dark:from-blue-950/50 dark:to-indigo-950/40 dark:text-blue-300">
-                            <BookMarked size={23} />
-                          </div>
-
-                          <StatusBadge status={book.isActive ? "PUBLISHED" : "ARCHIVED"} />
-                        </div>
-
-                        <div className="relative mt-5">
-                          <h3 className="text-base font-extrabold text-[#10265F] dark:text-white">
-                            {getBookName(book)}
-                          </h3>
-
-                          <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
-                            {book.category
-                              ? formatSection(book.category)
-                              : "Category not set"}
-                          </p>
-
-                          <div className="mt-4 flex flex-wrap gap-2">
-                            {book.bookNumber && (
-                              <span className="rounded-lg bg-[#F5F7FF] px-2.5 py-1.5 text-[10px] font-semibold text-[#506995] dark:bg-[#19171E] dark:text-[#B0A5BD]">
-                                Book No. {book.bookNumber}
-                              </span>
-                            )}
-                            {book.publisher && (
-                              <span className="max-w-full truncate rounded-lg bg-[#F5F7FF] px-2.5 py-1.5 text-[10px] font-semibold text-[#506995] dark:bg-[#19171E] dark:text-[#B0A5BD]">
-                                {book.publisher}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="relative mt-5 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-[#3B3441]">
-                          <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                            Open book details
-                          </span>
-                          <ChevronRight
-                            size={17}
-                            className="text-[#8A9ABB] transition group-hover:translate-x-1 group-hover:text-blue-600"
-                          />
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </>
-          )}
-
-          {/* =================================================
-              BOOK DETAILS / TEST LIST
-          ================================================= */}
-
-          {selectedBook && !selectedTest && (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={goToBooks}
-                  className="flex items-center gap-2 text-xs font-semibold text-[#506995] transition hover:text-blue-600 dark:text-[#B0A5BD]"
-                >
-                  <ArrowLeft size={16} />
-                  Back to Books
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openModal("test", {
-                    ...EMPTY_TEST_FORM,
-                    category: selectedBook.category || "ACADEMIC",
-                  })}
-                  className="flex items-center gap-2 rounded-xl bg-[#FF2454] px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-600"
-                >
-                  <Plus size={15} />
-                  Add Test
-                </button>
-              </div>
-
-              <section className="rounded-2xl border border-[#E9EEFA] bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
-                    <BookOpen size={30} />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[#FF2454]">
-                      Book Details
-                    </p>
-                    <h2 className="mt-1 text-xl font-extrabold text-[#10265F] dark:text-white">
-                      {getBookName(selectedBook)}
-                    </h2>
-                    <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
-                      {formatSection(selectedBook.category || "Not specified")}
-                      {selectedBook.publisher ? ` · ${selectedBook.publisher}` : ""}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={openEditBook}
-                      className={outlineButtonClass}
-                    >
-                      <Pencil size={14} />
-                      Edit
-                    </button>
-                    <StatusBadge status={selectedBook.isActive ? "PUBLISHED" : "ARCHIVED"} />
-                  </div>
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-[#E9EEFA] bg-white p-4 shadow-sm sm:p-5 dark:border-[#3B3441] dark:bg-[#211E27]">
-                <SectionHeading
-                  title="Tests"
-                  description="Select a test to view its versions and publication status."
-                />
-
-                {detailLoading ? (
-                  <div className="flex items-center justify-center py-16 text-sm text-[#7183A7] dark:text-[#B0A5BD]">
-                    <Loader2 size={20} className="mr-2 animate-spin" />
-                    Loading book details...
-                  </div>
-                ) : tests.length === 0 ? (
-                  <div className="mt-5">
-                    <EmptyState
-                      icon={GraduationCap}
-                      title="No tests in this book"
-                      description="Create the first test for this Cambridge book."
-                      action={
-                        <button
-                          type="button"
-                          onClick={() => openModal("test", EMPTY_TEST_FORM)}
-                          className="rounded-xl bg-[#FF2454] px-4 py-2.5 text-xs font-semibold text-white"
-                        >
-                          <Plus size={14} className="mr-1 inline" />
-                          Create Test
-                        </button>
-                      }
-                    />
-                  </div>
-                ) : (
-                  <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                    {tests.map((test) => (
-                      <button
-                        type="button"
-                        key={test.id}
-                        onClick={() => openTest(test)}
-                        className="group rounded-2xl border border-[#E9EEFA] p-4 text-left transition hover:border-blue-200 hover:shadow-md dark:border-[#3B3441] dark:hover:border-blue-800"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400">
-                            <ClipboardCheck size={21} />
-                          </div>
-                          <ChevronRight size={18} className="text-[#8A9ABB] transition group-hover:translate-x-1" />
-                        </div>
-
-                        <h3 className="mt-4 text-sm font-bold text-[#10265F] dark:text-white">
-                          {test.title || `Test ${test.testNumber}`}
-                        </h3>
-
-                        <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
-                          Test Number: {test.testNumber}
-                        </p>
-
-                        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-[#3B3441]">
-                          <span className="text-xs text-[#7183A7] dark:text-[#B0A5BD]">
-                            {getArray(test.versions).length} versions
-                          </span>
-                          <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                            View versions
-                          </span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </>
-          )}
-
-          {/* =================================================
-              TEST DETAILS / VERSION LIST
-          ================================================= */}
-
-          {selectedTest && !selectedVersion && (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={goToBook}
-                  className="flex items-center gap-2 text-xs font-semibold text-[#506995] hover:text-blue-600 dark:text-[#B0A5BD]"
-                >
-                  <ArrowLeft size={16} />
-                  Back to {getBookName(selectedBook)}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openModal("version", {})}
-                  className="flex items-center gap-2 rounded-xl bg-[#FF2454] px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-600"
-                >
-                  <Plus size={15} />
-                  Create Version
-                </button>
-              </div>
-
-              <section className="rounded-2xl border border-[#E9EEFA] bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
-                <div className="flex flex-wrap items-center gap-4">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400">
-                    <GraduationCap size={27} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[#FF2454]">
-                      {getBookName(selectedBook)}
-                    </p>
-                    <h2 className="mt-1 text-xl font-extrabold text-[#10265F] dark:text-white">
-                      {selectedTest.title}
-                    </h2>
-                    <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
-                      Test Number {selectedTest.testNumber} · {formatSection(selectedTest.category)}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={openEditTest}
-                      className={outlineButtonClass}
-                    >
-                      <Pencil size={14} />
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={archiveCurrentTest}
-                      disabled={saving}
-                      className="flex items-center gap-2 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50 dark:border-rose-900 dark:text-rose-400 dark:hover:bg-rose-950/30"
-                    >
-                      <Archive size={14} />
-                      Archive
-                    </button>
-                  </div>
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-[#E9EEFA] bg-white p-4 shadow-sm sm:p-5 dark:border-[#3B3441] dark:bg-[#211E27]">
-                <SectionHeading
-                  title="Test Versions"
-                  description="Each version has its own modules, questions, answer keys and publication workflow."
-                />
-
-                {detailLoading ? (
-                  <div className="flex items-center justify-center py-16 text-sm text-[#7183A7] dark:text-[#B0A5BD]">
-                    <Loader2 size={20} className="mr-2 animate-spin" />
-                    Loading test...
-                  </div>
-                ) : versions.length === 0 ? (
-                  <div className="mt-5">
-                    <EmptyState
-                      icon={Layers3}
-                      title="No versions created"
-                      description="Create a draft version to start adding Listening, Reading, Writing and Speaking modules."
-                      action={
-                        <button
-                          type="button"
-                          onClick={() => openModal("version", {})}
-                          className="rounded-xl bg-[#FF2454] px-4 py-2.5 text-xs font-semibold text-white"
-                        >
-                          <Plus size={14} className="mr-1 inline" />
-                          Create First Version
-                        </button>
-                      }
-                    />
-                  </div>
-                ) : (
-                  <div className="mt-5 space-y-3">
-                    {versions.map((version) => (
-                      <button
-                        type="button"
-                        key={version.id}
-                        onClick={() => openVersion(version)}
-                        className="group flex w-full flex-col gap-3 rounded-2xl border border-[#E9EEFA] p-4 text-left transition hover:border-blue-200 hover:shadow-sm sm:flex-row sm:items-center dark:border-[#3B3441] dark:hover:border-blue-800"
-                      >
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
-                          <BookCopy size={21} />
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <h3 className="text-sm font-bold text-[#10265F] dark:text-white">
-                            Version {version.versionNumber || version.version || "—"}
-                          </h3>
-                          <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
-                            {version.publishedAt
-                              ? `Published ${new Date(version.publishedAt).toLocaleDateString()}`
-                              : "Not published"}
-                          </p>
-                        </div>
-
-                        <StatusBadge status={version.status} />
-
-                        <ChevronRight size={18} className="hidden text-[#8A9ABB] transition group-hover:translate-x-1 sm:block" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </>
-          )}
-
-          {/* =================================================
-              VERSION WORKSPACE
-          ================================================= */}
-
-          {selectedVersion && (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={goToTest}
-                  className="flex items-center gap-2 text-xs font-semibold text-[#506995] hover:text-blue-600 dark:text-[#B0A5BD]"
-                >
-                  <ArrowLeft size={16} />
-                  Back to Versions
-                </button>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={validateVersion}
-                    disabled={saving}
-                    className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-400"
-                  >
-                    <ClipboardCheck size={15} />
-                    Validate
-                  </button>
-
-                  {selectedVersion.status !== "PUBLISHED" &&
-                    selectedVersion.status !== "ARCHIVED" && (
-                      <button
-                        type="button"
-                        onClick={publishVersion}
-                        disabled={saving}
-                        className="flex items-center gap-2 rounded-xl bg-[#FF2454] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-rose-600 disabled:opacity-50"
-                      >
-                        <Send size={15} />
-                        Publish Version
-                      </button>
-                    )}
-                </div>
-              </div>
-
-              <section className="rounded-2xl border border-[#E9EEFA] bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
-                    <Layers3 size={27} />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[#FF2454]">
-                      Version Workspace
-                    </p>
-                    <h2 className="mt-1 text-xl font-extrabold text-[#10265F] dark:text-white">
-                      {getBookName(selectedBook)} · {selectedTest.title}
-                    </h2>
-                    <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
-                      Version {selectedVersion.versionNumber || selectedVersion.version || "—"}
-                    </p>
-                  </div>
-
-                  <StatusBadge status={versionDetails?.status || selectedVersion.status} />
-                </div>
-              </section>
-
-              {detailLoading ? (
-                <div className="flex items-center justify-center rounded-2xl border border-[#E9EEFA] bg-white py-16 text-sm text-[#7183A7] dark:border-[#3B3441] dark:bg-[#211E27] dark:text-[#B0A5BD]">
-                  <Loader2 size={20} className="mr-2 animate-spin" />
-                  Loading version details...
-                </div>
-              ) : (
+              {!selectedBook && (
                 <>
                   <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    {SECTIONS.map((section) => {
-                      const module = modules.find((item) => item.section === section);
-
-                      return (
-                        <div
-                          key={section}
-                          className="rounded-2xl border border-[#E9EEFA] bg-white p-4 dark:border-[#3B3441] dark:bg-[#211E27]"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-[#10265F] dark:text-white">
-                              {formatSection(section)}
-                            </span>
-                            {module ? (
-                              <CheckCircle2 size={17} className="text-emerald-500" />
-                            ) : (
-                              <Clock size={17} className="text-amber-500" />
-                            )}
-                          </div>
-                          <p className="mt-3 text-2xl font-extrabold text-[#10265F] dark:text-white">
-                            {module ? "Added" : "—"}
-                          </p>
-                          <p className="mt-1 text-[11px] text-[#8A9ABB] dark:text-[#B0A5BD]">
-                            {module
-                              ? `${getArray(module.parts).length} parts`
-                              : "Module not found in response"}
-                          </p>
-                        </div>
-                      );
-                    })}
+                    <StatCard
+                      icon={BookOpen}
+                      title="Total Books"
+                      value={books.length}
+                      note="Books in CMS catalog"
+                      color="blue"
+                    />
+                    <StatCard
+                      icon={CircleCheck}
+                      title="Active Books"
+                      value={activeBookCount}
+                      note="Books currently active"
+                      color="green"
+                    />
+                    <StatCard
+                      icon={ClipboardCheck}
+                      title="Published Versions"
+                      value={publishedVersionCount}
+                      note="Published versions in loaded book data"
+                      color="purple"
+                    />
+                    <StatCard
+                      icon={Layers3}
+                      title="Available Books"
+                      value={filteredBooks.length}
+                      note="Books matching your filters"
+                      color="pink"
+                    />
                   </section>
 
                   <section className="rounded-2xl border border-[#E9EEFA] bg-white p-4 shadow-sm sm:p-5 dark:border-[#3B3441] dark:bg-[#211E27]">
                     <SectionHeading
-                      title="Test Modules"
-                      description="Build the four IELTS sections inside this version."
+                      title="Cambridge Book Library"
+                      description="Select a book card to open its tests and versions."
                       action={
-                        selectedVersion.status === "DRAFT" ? (
-                          <button
-                            type="button"
-                            onClick={() => openModal("module", EMPTY_MODULE_FORM)}
-                            className="flex items-center gap-2 rounded-xl bg-[#FF2454] px-3 py-2.5 text-xs font-semibold text-white hover:bg-rose-600"
-                          >
-                            <Plus size={14} />
-                            Add Module
-                          </button>
-                        ) : null
+                        <button
+                          type="button"
+                          onClick={loadBooks}
+                          disabled={loading}
+                          className="flex items-center gap-2 rounded-xl border border-[#E4EAF8] px-3 py-2 text-xs font-semibold text-[#506995] transition hover:bg-slate-50 disabled:opacity-50 dark:border-[#3B3441] dark:text-[#B0A5BD] dark:hover:bg-[#302A36]"
+                        >
+                          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+                          Refresh
+                        </button>
                       }
                     />
 
-                    {modules.length === 0 ? (
+                    <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                      <div className="relative sm:col-span-2 xl:col-span-1">
+                        <Search
+                          size={16}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A9ABB]"
+                        />
+                        <input
+                          value={search}
+                          onChange={(event) => setSearch(event.target.value)}
+                          placeholder="Search Cambridge books..."
+                          className={`${inputClass} pl-9`}
+                        />
+                      </div>
+
+                      <select
+                        value={categoryFilter}
+                        onChange={(event) => setCategoryFilter(event.target.value)}
+                        className={inputClass}
+                      >
+                        <option value="ALL">All Categories</option>
+                        {CATEGORY_OPTIONS.map((category) => (
+                          <option key={category.value} value={category.value}>
+                            {category.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={statusFilter}
+                        onChange={(event) => setStatusFilter(event.target.value)}
+                        className={inputClass}
+                      >
+                        <option value="ALL">All Statuses</option>
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                      </select>
+                    </div>
+
+                    {loading ? (
+                      <div className="flex items-center justify-center py-20 text-sm text-[#7183A7] dark:text-[#B0A5BD]">
+                        <Loader2 size={20} className="mr-2 animate-spin" />
+                        Loading books...
+                      </div>
+                    ) : filteredBooks.length === 0 ? (
                       <div className="mt-5">
                         <EmptyState
-                          icon={Layers3}
-                          title="No modules available in this response"
-                          description="The current version detail endpoint may not include module lists. You can create modules while the version is in Draft status. To display previously created modules, the backend needs a list endpoint or nested modules in its version response."
+                          icon={BookOpen}
+                          title="No books found"
+                          description={
+                            books.length
+                              ? "Try changing your search or filters."
+                              : "Your CMS catalog is empty. Create your first Cambridge book to get started."
+                          }
                           action={
-                            selectedVersion.status === "DRAFT" ? (
+                            books.length === 0 ? (
                               <button
                                 type="button"
-                                onClick={() => openModal("module", EMPTY_MODULE_FORM)}
+                                onClick={() => openModal("book", EMPTY_BOOK_FORM)}
                                 className="rounded-xl bg-[#FF2454] px-4 py-2.5 text-xs font-semibold text-white"
                               >
                                 <Plus size={14} className="mr-1 inline" />
-                                Create Module
+                                Create First Book
                               </button>
                             ) : null
                           }
                         />
                       </div>
                     ) : (
-                      <div className="mt-5 space-y-4">
-                        {modules.map((module) => {
-                          const parts = getArray(module.parts);
+                      <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                        {filteredBooks.map((book) => (
+                          <button
+                            type="button"
+                            key={book.id}
+                            onClick={() => openBook(book)}
+                            className="group relative overflow-hidden rounded-2xl border border-[#E9EEFA] bg-white p-4 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:border-blue-200 hover:shadow-lg dark:border-[#3B3441] dark:bg-[#211E27] dark:hover:border-blue-800"
+                          >
+                            <div className="absolute right-0 top-0 h-24 w-24 rounded-bl-full bg-blue-50/80 transition group-hover:scale-125 dark:bg-blue-950/20" />
+
+                            <div className="relative flex items-start justify-between gap-3">
+                              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-100 text-blue-700 dark:from-blue-950/50 dark:to-indigo-950/40 dark:text-blue-300">
+                                <BookMarked size={23} />
+                              </div>
+
+                              <StatusBadge status={book.isActive ? "PUBLISHED" : "ARCHIVED"} />
+                            </div>
+
+                            <div className="relative mt-5">
+                              <h3 className="text-base font-extrabold text-[#10265F] dark:text-white">
+                                {getBookName(book)}
+                              </h3>
+
+                              <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
+                                {book.category ? formatSection(book.category) : "Category not set"}
+                              </p>
+
+                              <div className="mt-4 flex flex-wrap gap-2">
+                                {book.bookNumber && (
+                                  <span className="rounded-lg bg-[#F5F7FF] px-2.5 py-1.5 text-[10px] font-semibold text-[#506995] dark:bg-[#19171E] dark:text-[#B0A5BD]">
+                                    Book No. {book.bookNumber}
+                                  </span>
+                                )}
+                                {book.publisher && (
+                                  <span className="max-w-full truncate rounded-lg bg-[#F5F7FF] px-2.5 py-1.5 text-[10px] font-semibold text-[#506995] dark:bg-[#19171E] dark:text-[#B0A5BD]">
+                                    {book.publisher}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="relative mt-5 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-[#3B3441]">
+                              <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                                Open book details
+                              </span>
+                              <ChevronRight
+                                size={17}
+                                className="text-[#8A9ABB] transition group-hover:translate-x-1 group-hover:text-blue-600"
+                              />
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+
+              {/* =================================================
+              BOOK DETAILS / TEST LIST
+          ================================================= */}
+
+              {selectedBook && !selectedTest && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={goToBooks}
+                      className="flex items-center gap-2 text-xs font-semibold text-[#506995] transition hover:text-blue-600 dark:text-[#B0A5BD]"
+                    >
+                      <ArrowLeft size={16} />
+                      Back to Books
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openModal("test", {
+                          ...EMPTY_TEST_FORM,
+                          testNumber: tests.length + 1,
+                          category: selectedBook.category || "ACADEMIC",
+                        })
+                      }
+                      className="flex items-center gap-2 rounded-xl bg-[#FF2454] px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-600"
+                    >
+                      <Plus size={15} />
+                      Add Test
+                    </button>
+                  </div>
+
+                  <section className="rounded-2xl border border-[#E9EEFA] bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
+                        <BookOpen size={30} />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[#FF2454]">
+                          Book Details
+                        </p>
+                        <h2 className="mt-1 text-xl font-extrabold text-[#10265F] dark:text-white">
+                          {getBookName(selectedBook)}
+                        </h2>
+                        <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
+                          {formatSection(selectedBook.category || "Not specified")}
+                          {selectedBook.publisher ? ` · ${selectedBook.publisher}` : ""}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button type="button" onClick={openEditBook} className={outlineButtonClass}>
+                          <Pencil size={14} />
+                          Edit
+                        </button>
+                        <StatusBadge status={selectedBook.isActive ? "PUBLISHED" : "ARCHIVED"} />
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="rounded-2xl border border-[#E9EEFA] bg-white p-4 shadow-sm sm:p-5 dark:border-[#3B3441] dark:bg-[#211E27]">
+                    <SectionHeading
+                      title="Tests"
+                      description="Select a test to view its versions and publication status."
+                    />
+
+                    {detailLoading ? (
+                      <div className="flex items-center justify-center py-16 text-sm text-[#7183A7] dark:text-[#B0A5BD]">
+                        <Loader2 size={20} className="mr-2 animate-spin" />
+                        Loading book details...
+                      </div>
+                    ) : tests.length === 0 ? (
+                      <div className="mt-5">
+                        <EmptyState
+                          icon={GraduationCap}
+                          title="No tests in this book"
+                          description="Create the first test for this Cambridge book."
+                          action={
+                            <button
+                              type="button"
+                              onClick={() => openModal("test", EMPTY_TEST_FORM)}
+                              className="rounded-xl bg-[#FF2454] px-4 py-2.5 text-xs font-semibold text-white"
+                            >
+                              <Plus size={14} className="mr-1 inline" />
+                              Create Test
+                            </button>
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                        {tests.map((test) => (
+                          <button
+                            type="button"
+                            key={test.id}
+                            onClick={() => openTest(test)}
+                            className="group rounded-2xl border border-[#E9EEFA] p-4 text-left transition hover:border-blue-200 hover:shadow-md dark:border-[#3B3441] dark:hover:border-blue-800"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400">
+                                <ClipboardCheck size={21} />
+                              </div>
+                              <ChevronRight
+                                size={18}
+                                className="text-[#8A9ABB] transition group-hover:translate-x-1"
+                              />
+                            </div>
+
+                            <h3 className="mt-4 text-sm font-bold text-[#10265F] dark:text-white">
+                              {test.title || `Test ${test.testNumber}`}
+                            </h3>
+
+                            <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
+                              Test Number: {test.testNumber}
+                            </p>
+
+                            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-[#3B3441]">
+                              <span className="text-xs text-[#7183A7] dark:text-[#B0A5BD]">
+                                {getArray(test.versions).length} versions
+                              </span>
+                              <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                                View versions
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+
+              {/* =================================================
+              TEST DETAILS / VERSION LIST
+          ================================================= */}
+
+              {selectedTest && !selectedVersion && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={goToBook}
+                      className="flex items-center gap-2 text-xs font-semibold text-[#506995] hover:text-blue-600 dark:text-[#B0A5BD]"
+                    >
+                      <ArrowLeft size={16} />
+                      Back to {getBookName(selectedBook)}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openModal("version", {})}
+                      className="flex items-center gap-2 rounded-xl bg-[#FF2454] px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-600"
+                    >
+                      <Plus size={15} />
+                      Create Version
+                    </button>
+                  </div>
+
+                  <section className="rounded-2xl border border-[#E9EEFA] bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400">
+                        <GraduationCap size={27} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[#FF2454]">
+                          {getBookName(selectedBook)}
+                        </p>
+                        <h2 className="mt-1 text-xl font-extrabold text-[#10265F] dark:text-white">
+                          {selectedTest.title}
+                        </h2>
+                        <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
+                          Test Number {selectedTest.testNumber} · {formatSection(selectedTest.category)}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={openEditTest} className={outlineButtonClass}>
+                          <Pencil size={14} />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={archiveCurrentTest}
+                          disabled={saving}
+                          className="flex items-center gap-2 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50 dark:border-rose-900 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                        >
+                          <Archive size={14} />
+                          Archive
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="rounded-2xl border border-[#E9EEFA] bg-white p-4 shadow-sm sm:p-5 dark:border-[#3B3441] dark:bg-[#211E27]">
+                    <SectionHeading
+                      title="Test Versions"
+                      description="Each version has its own modules, questions, answer keys and publication workflow."
+                    />
+
+                    {detailLoading ? (
+                      <div className="flex items-center justify-center py-16 text-sm text-[#7183A7] dark:text-[#B0A5BD]">
+                        <Loader2 size={20} className="mr-2 animate-spin" />
+                        Loading test...
+                      </div>
+                    ) : versions.length === 0 ? (
+                      <div className="mt-5">
+                        <EmptyState
+                          icon={Layers3}
+                          title="No versions created"
+                          description="Create a draft version to start adding Listening, Reading, Writing and Speaking modules."
+                          action={
+                            <button
+                              type="button"
+                              onClick={() => openModal("version", {})}
+                              className="rounded-xl bg-[#FF2454] px-4 py-2.5 text-xs font-semibold text-white"
+                            >
+                              <Plus size={14} className="mr-1 inline" />
+                              Create First Version
+                            </button>
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <div className="mt-5 space-y-3">
+                        {versions.map((version) => (
+                          <button
+                            type="button"
+                            key={version.id}
+                            onClick={() => openVersion(version)}
+                            className="group flex w-full flex-col gap-3 rounded-2xl border border-[#E9EEFA] p-4 text-left transition hover:border-blue-200 hover:shadow-sm sm:flex-row sm:items-center dark:border-[#3B3441] dark:hover:border-blue-800"
+                          >
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
+                              <BookCopy size={21} />
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              <h3 className="text-sm font-bold text-[#10265F] dark:text-white">
+                                Version {version.versionNumber || version.version || "—"}
+                              </h3>
+                              <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
+                                {version.publishedAt
+                                  ? `Published ${new Date(version.publishedAt).toLocaleDateString()}`
+                                  : "Not published"}
+                              </p>
+                            </div>
+
+                            <StatusBadge status={version.status} />
+
+                            <ChevronRight
+                              size={18}
+                              className="hidden text-[#8A9ABB] transition group-hover:translate-x-1 sm:block"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+
+              {/* =================================================
+              VERSION WORKSPACE
+          ================================================= */}
+
+              {selectedVersion && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={goToTest}
+                      className="flex items-center gap-2 text-xs font-semibold text-[#506995] hover:text-blue-600 dark:text-[#B0A5BD]"
+                    >
+                      <ArrowLeft size={16} />
+                      Back to Versions
+                    </button>
+                  </div>
+
+                  <section className="rounded-2xl border border-[#E9EEFA] bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
+                        <Layers3 size={27} />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[#FF2454]">
+                          Version Workspace
+                        </p>
+                        <h2 className="mt-1 text-xl font-extrabold text-[#10265F] dark:text-white">
+                          {getBookName(selectedBook)} · {selectedTest.title}
+                        </h2>
+                        <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
+                          Version {selectedVersion.versionNumber || selectedVersion.version || "—"}
+                        </p>
+                      </div>
+
+                      <StatusBadge status={versionDetails?.status || selectedVersion.status} />
+                    </div>
+                  </section>
+
+                  {detailLoading ? (
+                    <div className="flex items-center justify-center rounded-2xl border border-[#E9EEFA] bg-white py-16 text-sm text-[#7183A7] dark:border-[#3B3441] dark:bg-[#211E27] dark:text-[#B0A5BD]">
+                      <Loader2 size={20} className="mr-2 animate-spin" />
+                      Loading version details...
+                    </div>
+                  ) : (
+                    <>
+                      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                        {SECTIONS.map((section) => {
+                          const module = modules.find((item) => item.section === section);
 
                           return (
                             <div
-                              key={module.id}
-                              className="rounded-2xl border border-[#E9EEFA] p-4 dark:border-[#3B3441]"
+                              key={section}
+                              className="rounded-2xl border border-[#E9EEFA] bg-white p-4 dark:border-[#3B3441] dark:bg-[#211E27]"
                             >
-                              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
-                                  {module.section === "LISTENING" ? (
-                                    <Headphones size={21} />
-                                  ) : module.section === "READING" ? (
-                                    <BookOpen size={21} />
-                                  ) : module.section === "WRITING" ? (
-                                    <FileText size={21} />
-                                  ) : (
-                                    <Volume2 size={21} />
-                                  )}
-                                </div>
-
-                                <div className="min-w-0 flex-1">
-                                  <h3 className="text-sm font-bold text-[#10265F] dark:text-white">
-                                    {formatSection(module.section)}
-                                  </h3>
-                                  <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
-                                    {Math.round((module.durationSeconds || 0) / 60)} minutes · {parts.length} parts
-                                  </p>
-                                </div>
-
-                                {selectedVersion.status === "DRAFT" && (
-                                  <div className="flex flex-wrap gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => openEditModule(module)}
-                                      className={outlineButtonClass}
-                                    >
-                                      <Pencil size={14} />
-                                      Edit
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        openModal("part", {
-                                          ...EMPTY_PART_FORM,
-                                          moduleId: module.id,
-                                        })
-                                      }
-                                      className={outlineButtonClass}
-                                    >
-                                      <Plus size={14} />
-                                      Add Part
-                                    </button>
-                                  </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-[#10265F] dark:text-white">
+                                  {formatSection(section)}
+                                </span>
+                                {module ? (
+                                  <CheckCircle2 size={17} className="text-emerald-500" />
+                                ) : (
+                                  <Clock size={17} className="text-amber-500" />
                                 )}
                               </div>
+                              <p className="mt-3 text-2xl font-extrabold text-[#10265F] dark:text-white">
+                                {module ? "Added" : "—"}
+                              </p>
+                              <p className="mt-1 text-[11px] text-[#8A9ABB] dark:text-[#B0A5BD]">
+                                {module
+                                  ? `${getArray(module.parts).length} parts`
+                                  : "Not added yet"}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </section>
 
-                              {parts.length > 0 && (
-                                <div className="mt-4 space-y-3 border-t border-slate-100 pt-4 dark:border-[#3B3441]">
-                                  {parts.map((part) => {
-                                    const groups = getArray(part.questionGroups || part.groups);
-                                    const questions = getArray(part.questions);
+                      <section className="rounded-2xl border border-[#E9EEFA] bg-white p-4 shadow-sm sm:p-5 dark:border-[#3B3441] dark:bg-[#211E27]">
+                        <SectionHeading
+                          title="Test Modules"
+                          description="Build the four IELTS sections inside this version."
+                          action={
+                            isDraft ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openModal("module", {
+                                    ...EMPTY_MODULE_FORM,
+                                    position: modules.length + 1,
+                                  })
+                                }
+                                className="flex items-center gap-2 rounded-xl bg-[#FF2454] px-3 py-2.5 text-xs font-semibold text-white hover:bg-rose-600"
+                              >
+                                <Plus size={14} />
+                                Add Section
+                              </button>
+                            ) : null
+                          }
+                        />
 
-                                    return (
-                                      <div
-                                        key={part.id}
-                                        className="rounded-xl bg-[#F8FAFF] p-3 dark:bg-[#19171E]"
-                                      >
-                                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                                          <div className="min-w-0 flex-1">
-                                            <h4 className="text-xs font-bold text-[#10265F] dark:text-white">
-                                              {part.title || `Part ${part.position}`}
-                                            </h4>
-                                            <p className="mt-1 text-[10px] text-[#8A9ABB] dark:text-[#B0A5BD]">
-                                              {groups.length} groups · {questions.length} direct questions
-                                            </p>
-                                          </div>
+                        {modules.length === 0 ? (
+                          <div className="mt-5">
+                            <EmptyState
+                              icon={Layers3}
+                              title="No sections yet"
+                              description="Add Listening, Reading, Writing and Speaking sections to this draft. If you already added some and they don't show, the version endpoint may not return nested modules."
+                              action={
+                                isDraft ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openModal("module", { ...EMPTY_MODULE_FORM, position: 1 })
+                                    }
+                                    className="rounded-xl bg-[#FF2454] px-4 py-2.5 text-xs font-semibold text-white"
+                                  >
+                                    <Plus size={14} className="mr-1 inline" />
+                                    Add First Section
+                                  </button>
+                                ) : null
+                              }
+                            />
+                          </div>
+                        ) : (
+                          <div className="mt-5 space-y-4">
+                            {modules.map((module) => {
+                              const parts = getArray(module.parts);
 
-                                          {selectedVersion.status === "DRAFT" && (
-                                            <div className="flex flex-wrap gap-2">
-                                              <button
-                                                type="button"
-                                                onClick={() => openEditPart(part)}
-                                                className="rounded-lg border border-[#E4EAF8] px-2.5 py-2 text-[10px] font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]"
-                                              >
-                                                <Pencil size={12} className="mr-1 inline" />
-                                                Edit
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  openModal("group", {
-                                                    ...EMPTY_GROUP_FORM,
-                                                    partId: part.id,
-                                                  })
-                                                }
-                                                className="rounded-lg border border-[#E4EAF8] px-2.5 py-2 text-[10px] font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]"
-                                              >
-                                                <Plus size={12} className="mr-1 inline" />
-                                                Group
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  openModal("question", {
-                                                    ...EMPTY_QUESTION_FORM,
-                                                    partId: part.id,
-                                                    groupId: "",
-                                                  })
-                                                }
-                                                className="rounded-lg border border-[#E4EAF8] px-2.5 py-2 text-[10px] font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]"
-                                              >
-                                                <Plus size={12} className="mr-1 inline" />
-                                                Question
-                                              </button>
-                                            </div>
-                                          )}
-                                        </div>
+                              return (
+                                <div
+                                  key={module.id}
+                                  className="rounded-2xl border border-[#E9EEFA] p-4 dark:border-[#3B3441]"
+                                >
+                                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
+                                      {module.section === "LISTENING" ? (
+                                        <Headphones size={21} />
+                                      ) : module.section === "READING" ? (
+                                        <BookOpen size={21} />
+                                      ) : module.section === "WRITING" ? (
+                                        <FileText size={21} />
+                                      ) : (
+                                        <Volume2 size={21} />
+                                      )}
+                                    </div>
 
-                                        {part.audioAssetKey && (
-                                          <p className="mt-2 break-all text-[10px] text-purple-600 dark:text-purple-400">
-                                            <Headphones size={12} className="mr-1 inline" />
-                                            Audio: {part.audioAssetKey}
-                                          </p>
-                                        )}
+                                    <div className="min-w-0 flex-1">
+                                      <h3 className="text-sm font-bold text-[#10265F] dark:text-white">
+                                        {formatSection(module.section)}
+                                      </h3>
+                                      <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
+                                        {Math.round((module.durationSeconds || 0) / 60)} minutes ·{" "}
+                                        {parts.length} parts
+                                      </p>
+                                    </div>
 
-                                        {groups.map((group) => (
+                                    {isDraft && (
+                                      <div className="flex flex-wrap gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => openEditModule(module)}
+                                          className={outlineButtonClass}
+                                        >
+                                          <Pencil size={14} />
+                                          Edit
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            openModal("part", {
+                                              ...EMPTY_PART_FORM,
+                                              position: parts.length + 1,
+                                              moduleId: module.id,
+                                            })
+                                          }
+                                          className={outlineButtonClass}
+                                        >
+                                          <Plus size={14} />
+                                          Add Part
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {parts.length > 0 && (
+                                    <div className="mt-4 space-y-3 border-t border-slate-100 pt-4 dark:border-[#3B3441]">
+                                      {parts.map((part) => {
+                                        const groups = getArray(part.questionGroups || part.groups);
+                                        const questions = getArray(part.questions);
+
+                                        return (
                                           <div
-                                            key={group.id}
-                                            className="mt-3 rounded-lg border border-[#E9EEFA] bg-white p-3 dark:border-[#3B3441] dark:bg-[#211E27]"
+                                            key={part.id}
+                                            className="rounded-xl bg-[#F8FAFF] p-3 dark:bg-[#19171E]"
                                           >
-                                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                              <h5 className="text-xs font-bold text-[#10265F] dark:text-white">
-                                                {group.title || `Group ${group.position}`}
-                                              </h5>
-                                              {selectedVersion.status === "DRAFT" && (
-                                                <div className="flex items-center gap-3">
+                                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                              <div className="min-w-0 flex-1">
+                                                <h4 className="text-xs font-bold text-[#10265F] dark:text-white">
+                                                  {part.title || `Part ${part.position}`}
+                                                </h4>
+                                                <p className="mt-1 text-[10px] text-[#8A9ABB] dark:text-[#B0A5BD]">
+                                                  {groups.length} groups · {questions.length} direct
+                                                  questions
+                                                </p>
+                                              </div>
+
+                                              {isDraft && (
+                                                <div className="flex flex-wrap gap-2">
                                                   <button
                                                     type="button"
-                                                    onClick={() => openEditGroup(group)}
-                                                    className="text-[10px] font-semibold text-[#506995] dark:text-[#B0A5BD]"
+                                                    onClick={() => openEditPart(part)}
+                                                    className="rounded-lg border border-[#E4EAF8] px-2.5 py-2 text-[10px] font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]"
                                                   >
                                                     <Pencil size={12} className="mr-1 inline" />
-                                                    Edit group
+                                                    Edit
                                                   </button>
                                                   <button
                                                     type="button"
                                                     onClick={() =>
-                                                      openModal("question", {
-                                                        ...EMPTY_QUESTION_FORM,
+                                                      openModal("group", {
+                                                        ...EMPTY_GROUP_FORM,
+                                                        position: groups.length + 1,
                                                         partId: part.id,
-                                                        groupId: group.id,
                                                       })
                                                     }
-                                                    className="text-[10px] font-semibold text-blue-600 dark:text-blue-400"
+                                                    className="rounded-lg border border-[#E4EAF8] px-2.5 py-2 text-[10px] font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]"
                                                   >
                                                     <Plus size={12} className="mr-1 inline" />
-                                                    Add Question
+                                                    Group
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => startNewQuestion(part.id)}
+                                                    className="rounded-lg border border-[#E4EAF8] px-2.5 py-2 text-[10px] font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]"
+                                                  >
+                                                    <Plus size={12} className="mr-1 inline" />
+                                                    Question
                                                   </button>
                                                 </div>
                                               )}
                                             </div>
 
-                                            {group.passage && (
-                                              <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#F8FAFF] p-2 text-[10px] text-[#506995] dark:bg-[#19171E] dark:text-[#B0A5BD]">
-                                                {typeof group.passage === "string"
-                                                  ? group.passage
-                                                  : JSON.stringify(group.passage, null, 2)}
-                                              </pre>
+                                            {part.audioAssetKey && (
+                                              <p className="mt-2 break-all text-[10px] text-purple-600 dark:text-purple-400">
+                                                <Headphones size={12} className="mr-1 inline" />
+                                                Audio: {part.audioAssetKey}
+                                              </p>
                                             )}
 
-                                            {getArray(group.questions).map(renderQuestionRow)}
-                                          </div>
-                                        ))}
+                                            {groups.map((group) => (
+                                              <div
+                                                key={group.id}
+                                                className="mt-3 rounded-lg border border-[#E9EEFA] bg-white p-3 dark:border-[#3B3441] dark:bg-[#211E27]"
+                                              >
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                  <h5 className="text-xs font-bold text-[#10265F] dark:text-white">
+                                                    {group.title || `Group ${group.position}`}
+                                                  </h5>
+                                                  {isDraft && (
+                                                    <div className="flex items-center gap-3">
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => openEditGroup(group)}
+                                                        className="text-[10px] font-semibold text-[#506995] dark:text-[#B0A5BD]"
+                                                      >
+                                                        <Pencil size={12} className="mr-1 inline" />
+                                                        Edit group
+                                                      </button>
+                                                      <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                          startNewQuestion(part.id, group.id)
+                                                        }
+                                                        className="text-[10px] font-semibold text-blue-600 dark:text-blue-400"
+                                                      >
+                                                        <Plus size={12} className="mr-1 inline" />
+                                                        Add Question
+                                                      </button>
+                                                    </div>
+                                                  )}
+                                                </div>
 
-                                        {questions.length > 0 && (
-                                          <div className="mt-3 rounded-lg border border-[#E9EEFA] bg-white p-3 dark:border-[#3B3441] dark:bg-[#211E27]">
-                                            <h5 className="text-xs font-bold text-[#10265F] dark:text-white">
-                                              Direct questions
-                                            </h5>
-                                            {questions.map(renderQuestionRow)}
+                                                {group.passage && (
+                                                  <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#F8FAFF] p-2 text-[10px] text-[#506995] dark:bg-[#19171E] dark:text-[#B0A5BD]">
+                                                    {typeof group.passage === "string"
+                                                      ? group.passage
+                                                      : group.passage?.text ??
+                                                      JSON.stringify(group.passage, null, 2)}
+                                                  </pre>
+                                                )}
+
+                                                {getArray(group.questions).map(renderQuestionRow)}
+                                              </div>
+                                            ))}
+
+                                            {questions.length > 0 && (
+                                              <div className="mt-3 rounded-lg border border-[#E9EEFA] bg-white p-3 dark:border-[#3B3441] dark:bg-[#211E27]">
+                                                <h5 className="text-xs font-bold text-[#10265F] dark:text-white">
+                                                  Direct questions
+                                                </h5>
+                                                {questions.map(renderQuestionRow)}
+                                              </div>
+                                            )}
                                           </div>
-                                        )}
-                                      </div>
-                                    );
-                                  })}
+                                        );
+                                      })}
+                                    </div>
+                                  )}
                                 </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </section>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </section>
 
-                  {/* VALIDATION RESULT */}
+                      {/* PUBLISH FLOW: finish -> validate -> publish */}
 
-                  {validationResult && (
-                    <section className="rounded-2xl border border-[#E9EEFA] bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                          <h3 className="text-base font-bold text-[#10265F] dark:text-white">
-                            Version Validation
-                          </h3>
-                          <p className="mt-1 text-xs text-[#8A9ABB] dark:text-[#B0A5BD]">
-                            Review validation errors and warnings before publishing.
-                          </p>
-                        </div>
-                        <span
-                          className={`rounded-full px-3 py-1.5 text-xs font-bold ${validationResult.valid
-                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400"
-                            : "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400"
-                            }`}
-                        >
-                          {validationResult.valid ? "VALID" : "NEEDS ATTENTION"}
-                        </span>
-                      </div>
+                      <PublishPanel
+                        modules={modules}
+                        status={versionDetails?.status || selectedVersion.status}
+                        validationResult={validationResult}
+                        saving={saving}
+                        onValidate={validateVersion}
+                        onPublish={publishVersion}
+                      />
 
-                      {validationResult.summary && (
-                        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                          {Object.entries(validationResult.summary).map(([key, value]) => (
-                            <div key={key} className="rounded-xl bg-[#F8FAFF] p-3 dark:bg-[#19171E]">
-                              <p className="text-[10px] capitalize text-[#8A9ABB] dark:text-[#B0A5BD]">
-                                {key}
-                              </p>
-                              <p className="mt-1 text-lg font-bold text-[#10265F] dark:text-white">
-                                {typeof value === "number" ? value : String(value)}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      {/* VALIDATION PROBLEMS RETURNED BY THE SERVER */}
 
-                      {getArray(validationResult.errors).length > 0 && (
-                        <div className="mt-4 rounded-xl border border-rose-100 bg-rose-50 p-4 dark:border-rose-900 dark:bg-rose-950/20">
-                          <h4 className="text-xs font-bold text-rose-700 dark:text-rose-400">
-                            Errors
-                          </h4>
-                          <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-rose-700 dark:text-rose-300">
-                            {validationResult.errors.map((item, index) => (
-                              <li key={index}>
-                                {typeof item === "string" ? item : item.message || JSON.stringify(item)}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
+                      {(getArray(validationResult?.errors).length > 0 ||
+                        getArray(validationResult?.warnings).length > 0) && (
+                          <section className="space-y-4 rounded-2xl border border-[#E9EEFA] bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
+                            {getArray(validationResult.errors).length > 0 && (
+                              <div className="rounded-xl border border-rose-100 bg-rose-50 p-4 dark:border-rose-900 dark:bg-rose-950/20">
+                                <h4 className="text-xs font-bold text-rose-700 dark:text-rose-400">
+                                  Fix these before publishing
+                                </h4>
+                                <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-rose-700 dark:text-rose-300">
+                                  {validationResult.errors.map((item, index) => (
+                                    <li key={index}>
+                                      {typeof item === "string"
+                                        ? item
+                                        : item.message || JSON.stringify(item)}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
 
-                      {getArray(validationResult.warnings).length > 0 && (
-                        <div className="mt-4 rounded-xl border border-amber-100 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/20">
-                          <h4 className="text-xs font-bold text-amber-700 dark:text-amber-400">
-                            Warnings
-                          </h4>
-                          <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-amber-700 dark:text-amber-300">
-                            {validationResult.warnings.map((item, index) => (
-                              <li key={index}>
-                                {typeof item === "string" ? item : item.message || JSON.stringify(item)}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </section>
+                            {getArray(validationResult.warnings).length > 0 && (
+                              <div className="rounded-xl border border-amber-100 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/20">
+                                <h4 className="text-xs font-bold text-amber-700 dark:text-amber-400">
+                                  Worth a look
+                                </h4>
+                                <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-amber-700 dark:text-amber-300">
+                                  {validationResult.warnings.map((item, index) => (
+                                    <li key={index}>
+                                      {typeof item === "string"
+                                        ? item
+                                        : item.message || JSON.stringify(item)}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </section>
+                        )}
+                    </>
                   )}
-
-                  {/* VERSION API LIMITATION NOTE */}
-
-                  <section className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50 p-4 dark:border-blue-900/50 dark:bg-blue-950/20">
-                    <CircleHelp size={19} className="mt-0.5 shrink-0 text-blue-600 dark:text-blue-400" />
-                    <div>
-                      <h3 className="text-xs font-bold text-blue-800 dark:text-blue-400">
-                        CMS data structure
-                      </h3>
-                      <p className="mt-1 text-xs leading-5 text-blue-700 dark:text-blue-300">
-                        Existing modules and nested questions can only be displayed when the version API returns them.
-                        Your current route list does not include collection endpoints for modules, parts, groups or questions.
-                        A backend list endpoint will be needed for a complete reloadable workspace if those records are not nested in the version response.
-                      </p>
-                    </div>
-                  </section>
                 </>
               )}
+
+              <footer className="pb-2 pt-2 text-center text-xs text-[#9AA8C2] dark:text-[#B0A5BD]">
+                Equilx IELTS · Cambridge Content Management
+              </footer>
             </>
           )}
-
-          <footer className="pb-2 pt-2 text-center text-xs text-[#9AA8C2] dark:text-[#B0A5BD]">
-            Equilx IELTS · Cambridge Content Management
-          </footer>
         </main>
       </div>
 
@@ -2372,17 +2134,24 @@ export default function CambridgeContentManager() {
         <Modal
           title={form.id ? "Edit Cambridge Book" : "Create Cambridge Book"}
           description={
-            form.id
-              ? "Update this book's details."
-              : "Add a book to your Cambridge content catalog."
+            form.id ? "Update this book's details." : "Add a book to your Cambridge content catalog."
           }
           onClose={closeModal}
           footer={
             <>
-              <button type="button" onClick={closeModal} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]">
+              <button
+                type="button"
+                onClick={closeModal}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]"
+              >
                 Cancel
               </button>
-              <button type="button" onClick={createBook} disabled={saving} className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50">
+              <button
+                type="button"
+                onClick={createBook}
+                disabled={saving}
+                className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
+              >
                 {saving ? "Saving..." : form.id ? "Save Changes" : "Create Book"}
               </button>
             </>
@@ -2390,21 +2159,66 @@ export default function CambridgeContentManager() {
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label="Book Title" className="sm:col-span-2">
-              <input className={inputClass} value={form.title || ""} onChange={(e) => updateForm("title", e.target.value)} placeholder="Cambridge IELTS 22" />
+              <input
+                className={inputClass}
+                value={form.title || ""}
+                onChange={(e) => updateForm("title", e.target.value)}
+                placeholder="Cambridge IELTS 22"
+              />
             </FormField>
             <FormField label="Book Number">
-              <input type="number" min="1" className={inputClass} value={form.bookNumber || ""} onChange={(e) => updateForm("bookNumber", e.target.value)} placeholder="22" />
+              <input
+                type="number"
+                min="1"
+                className={inputClass}
+                value={form.bookNumber || ""}
+                onChange={(e) => updateForm("bookNumber", e.target.value)}
+                placeholder="22"
+              />
             </FormField>
             <FormField label="Publisher">
-              <input className={inputClass} value={form.publisher || ""} onChange={(e) => updateForm("publisher", e.target.value)} placeholder="Cambridge University Press" />
+              <input
+                className={inputClass}
+                value={form.publisher || ""}
+                onChange={(e) => updateForm("publisher", e.target.value)}
+                placeholder="Cambridge University Press"
+              />
             </FormField>
             <FormField label="Category">
-              <select className={inputClass} value={form.category || "ACADEMIC"} onChange={(e) => updateForm("category", e.target.value)}>
-                {CATEGORY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              <select
+                className={inputClass}
+                value={form.category || "ACADEMIC"}
+                onChange={(e) => updateForm("category", e.target.value)}
+              >
+                {CATEGORY_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
             </FormField>
+            <FormField label="Test mode">
+              <select
+                className={inputClass}
+                value={form.testType || "PRACTICE"}
+                onChange={(e) => updateForm("testType", e.target.value)}
+              >
+                {TEST_TYPE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-[11px] font-normal text-[#8A9ABB] dark:text-[#B0A5BD]">
+                Choose Practice for regular learning or Mock for a full exam simulation.
+              </p>
+            </FormField>
             <label className="flex items-center gap-2 self-end pb-3 text-xs font-semibold text-[#506995] dark:text-[#B0A5BD]">
-              <input type="checkbox" checked={Boolean(form.isActive)} onChange={(e) => updateForm("isActive", e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={Boolean(form.isActive)}
+                onChange={(e) => updateForm("isActive", e.target.checked)}
+              />
               Active book
             </label>
           </div>
@@ -2423,21 +2237,53 @@ export default function CambridgeContentManager() {
           onClose={closeModal}
           footer={
             <>
-              <button type="button" onClick={closeModal} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]">Cancel</button>
-              <button type="button" onClick={createTest} disabled={saving} className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50">{saving ? "Saving..." : form.id ? "Save Changes" : "Create Test"}</button>
+              <button
+                type="button"
+                onClick={closeModal}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={createTest}
+                disabled={saving}
+                className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                {saving ? "Saving..." : form.id ? "Save Changes" : "Create Test"}
+              </button>
             </>
           }
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label="Test Title" className="sm:col-span-2">
-              <input className={inputClass} value={form.title || ""} onChange={(e) => updateForm("title", e.target.value)} placeholder="Test 1" />
+              <input
+                className={inputClass}
+                value={form.title || ""}
+                onChange={(e) => updateForm("title", e.target.value)}
+                placeholder="Test 1"
+              />
             </FormField>
             <FormField label="Test Number">
-              <input type="number" min="1" className={inputClass} value={form.testNumber ?? 1} onChange={(e) => updateForm("testNumber", e.target.value)} />
+              <input
+                type="number"
+                min="1"
+                className={inputClass}
+                value={form.testNumber ?? 1}
+                onChange={(e) => updateForm("testNumber", e.target.value)}
+              />
             </FormField>
             <FormField label="Category">
-              <select className={inputClass} value={form.category || "ACADEMIC"} onChange={(e) => updateForm("category", e.target.value)}>
-                {CATEGORY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              <select
+                className={inputClass}
+                value={form.category || "ACADEMIC"}
+                onChange={(e) => updateForm("category", e.target.value)}
+              >
+                {CATEGORY_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
             </FormField>
           </div>
@@ -2452,226 +2298,85 @@ export default function CambridgeContentManager() {
           onClose={closeModal}
           footer={
             <>
-              <button type="button" onClick={closeModal} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]">Cancel</button>
-              <button type="button" onClick={createVersion} disabled={saving} className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50">{saving ? "Creating..." : "Create Draft Version"}</button>
+              <button
+                type="button"
+                onClick={closeModal}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={createVersion}
+                disabled={saving}
+                className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                {saving ? "Creating..." : "Create Draft Version"}
+              </button>
             </>
           }
         >
           <div className="rounded-xl bg-blue-50 p-4 text-xs leading-5 text-blue-700 dark:bg-blue-950/30 dark:text-blue-300">
-            A new draft version will be created. You can then add the four IELTS modules, their parts, question groups, questions and answer keys.
+            A new draft version will be created. You can then add the four IELTS modules, their
+            parts, question groups, questions and answer keys.
           </div>
           {formError && <p className="mt-4 text-xs text-rose-600">{formError}</p>}
         </Modal>
       )}
 
       {modalType === "module" && (
-        <Modal
-          title={form.id ? "Edit Test Module" : "Create Test Module"}
-          description={
-            form.id
-              ? "Update this IELTS section."
-              : "Add one IELTS section to this test version."
-          }
+        <ModuleModal
+          initial={form}
+          saving={saving}
+          error={formError}
           onClose={closeModal}
-          footer={
-            <>
-              <button type="button" onClick={closeModal} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]">Cancel</button>
-              <button type="button" onClick={createModule} disabled={saving} className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50">{saving ? "Saving..." : form.id ? "Save Changes" : "Create Module"}</button>
-            </>
-          }
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField label="IELTS Section">
-              <select
-                className={inputClass}
-                value={form.section || "LISTENING"}
-                disabled={Boolean(form.id)}
-                onChange={(e) => updateForm("section", e.target.value)}
-              >
-                {SECTIONS.map((section) => <option key={section} value={section}>{formatSection(section)}</option>)}
-              </select>
-            </FormField>
-            <FormField label="Position">
-              <input type="number" min="1" className={inputClass} value={form.position ?? 1} onChange={(e) => updateForm("position", e.target.value)} />
-            </FormField>
-            <FormField label="Duration (seconds)" className="sm:col-span-2">
-              <input type="number" min="1" className={inputClass} value={form.durationSeconds ?? 1800} onChange={(e) => updateForm("durationSeconds", e.target.value)} />
-            </FormField>
-            <FormField label="Instructions JSON (optional)" className="sm:col-span-2">
-              <textarea rows={3} className={inputClass} value={form.instructions || ""} onChange={(e) => updateForm("instructions", e.target.value)} placeholder='{"text":"Complete all questions."}' />
-            </FormField>
-          </div>
-          {formError && <p className="mt-4 text-xs text-rose-600">{formError}</p>}
-        </Modal>
+          onSave={saveModule}
+        />
       )}
 
       {modalType === "part" && (
-        <Modal
-          title={form.id ? "Edit Test Part" : "Create Test Part"}
-          description={
-            form.id
-              ? "Update this part of the IELTS module."
-              : "Add a part to the selected IELTS module."
-          }
+        <PartModal
+          initial={form}
+          saving={saving}
+          error={formError}
           onClose={closeModal}
-          footer={
-            <>
-              <button type="button" onClick={closeModal} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]">Cancel</button>
-              <button type="button" onClick={createPart} disabled={saving} className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50">{saving ? "Saving..." : form.id ? "Save Changes" : "Create Part"}</button>
-            </>
-          }
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField label="Part Title" className="sm:col-span-2">
-              <input className={inputClass} value={form.title || ""} onChange={(e) => updateForm("title", e.target.value)} placeholder="Part 1 - Student Accommodation" />
-            </FormField>
-            <FormField label="Position">
-              <input type="number" min="1" className={inputClass} value={form.position ?? 1} onChange={(e) => updateForm("position", e.target.value)} />
-            </FormField>
-            <FormField label="Audio Asset Key (optional)">
-              <input className={inputClass} value={form.audioAssetKey || ""} onChange={(e) => updateForm("audioAssetKey", e.target.value)} placeholder="listening/audio-file-key" />
-            </FormField>
-            <FormField label="Instructions JSON (optional)" className="sm:col-span-2">
-              <textarea rows={3} className={inputClass} value={form.instructions || ""} onChange={(e) => updateForm("instructions", e.target.value)} placeholder='{"text":"Listen and answer questions 1-10."}' />
-            </FormField>
-          </div>
-          {formError && <p className="mt-4 text-xs text-rose-600">{formError}</p>}
-        </Modal>
+          onSave={savePart}
+        />
       )}
 
       {modalType === "group" && (
-        <Modal
-          title={form.id ? "Edit Question Group" : "Create Question Group"}
-          description={
-            form.id
-              ? "Update this passage or group of related questions."
-              : "Add a passage or group of related questions."
-          }
+        <GroupModal
+          initial={form}
+          saving={saving}
+          error={formError}
           onClose={closeModal}
-          footer={
-            <>
-              <button type="button" onClick={closeModal} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]">Cancel</button>
-              <button type="button" onClick={createGroup} disabled={saving} className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50">{saving ? "Saving..." : form.id ? "Save Changes" : "Create Group"}</button>
-            </>
-          }
-        >
-          <div className="grid grid-cols-1 gap-4">
-            <FormField label="Group Title">
-              <input className={inputClass} value={form.title || ""} onChange={(e) => updateForm("title", e.target.value)} placeholder="Reading Passage 1" />
-            </FormField>
-            <FormField label="Position">
-              <input type="number" min="1" className={inputClass} value={form.position ?? 1} onChange={(e) => updateForm("position", e.target.value)} />
-            </FormField>
-            <FormField label="Passage JSON (optional)">
-              <textarea rows={4} className={inputClass} value={form.passage || ""} onChange={(e) => updateForm("passage", e.target.value)} placeholder='{"text":"Paste passage content here..."}' />
-            </FormField>
-            <FormField label="Instructions JSON (optional)">
-              <textarea rows={3} className={inputClass} value={form.instructions || ""} onChange={(e) => updateForm("instructions", e.target.value)} placeholder='{"text":"Read the passage and answer questions 1-13."}' />
-            </FormField>
-          </div>
-          {formError && <p className="mt-4 text-xs text-rose-600">{formError}</p>}
-        </Modal>
+          onSave={saveGroup}
+        />
       )}
 
       {modalType === "question" && (
-        <Modal
-          title={form.id ? "Edit Question" : "Create Question"}
-          description={
-            form.id
-              ? "Update this question and its answer key."
-              : "Create a question and optionally attach its answer key."
-          }
+        <QuestionModal
+          key={form._k || form.id || "new"}
+          initial={form}
+          groups={groupsForPart(form.partId)}
+          saving={saving}
+          error={formError}
           onClose={closeModal}
-          footer={
-            <>
-              <button type="button" onClick={closeModal} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]">Cancel</button>
-              <button type="button" onClick={createQuestion} disabled={saving} className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50">{saving ? "Saving..." : form.id ? "Save Changes" : "Create Question"}</button>
-            </>
-          }
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField label="Question Number">
-              <input type="number" min="1" className={inputClass} value={form.questionNumber ?? 1} onChange={(e) => updateForm("questionNumber", e.target.value)} />
-            </FormField>
-            <FormField label="Position">
-              <input type="number" min="1" className={inputClass} value={form.position ?? 1} onChange={(e) => updateForm("position", e.target.value)} />
-            </FormField>
-            <FormField label="Question Type" className="sm:col-span-2">
-              <select className={inputClass} value={form.questionType || "MULTIPLE_CHOICE"} onChange={(e) => updateForm("questionType", e.target.value)}>
-                {QUESTION_TYPES.map((type) => <option key={type} value={type}>{formatSection(type)}</option>)}
-              </select>
-            </FormField>
-            <FormField label="Marks">
-              <input type="number" min="0.01" max="999.99" step="0.01" className={inputClass} value={form.marks ?? 1} onChange={(e) => updateForm("marks", e.target.value)} />
-            </FormField>
-            <div className="hidden sm:block" />
-            <FormField label="Question Content JSON" className="sm:col-span-2">
-              <textarea rows={5} className={`${inputClass} font-mono text-xs`} value={form.content || ""} onChange={(e) => updateForm("content", e.target.value)} placeholder={'{\n  "question": "What is the correct answer?",\n  "options": ["A", "B", "C", "D"]\n}'} />
-            </FormField>
-            <FormField label="Accepted Answers JSON (optional)" className="sm:col-span-2">
-              <textarea rows={3} className={`${inputClass} font-mono text-xs`} value={form.acceptedAnswers || ""} onChange={(e) => updateForm("acceptedAnswers", e.target.value)} placeholder={'["answer one", "answer 1"]'} />
-            </FormField>
-            <FormField label="Explanation (optional)" className="sm:col-span-2">
-              <textarea rows={3} className={inputClass} value={form.explanation || ""} onChange={(e) => updateForm("explanation", e.target.value)} placeholder="Explain why the answer is correct..." />
-            </FormField>
-          </div>
-          {formError && <p className="mt-4 text-xs text-rose-600">{formError}</p>}
-        </Modal>
+          onSave={saveQuestion}
+        />
       )}
 
       {modalType === "band" && (
-        <Modal
-          title="Create Band Conversion"
-          description="Map raw scores to IELTS band scores."
-          onClose={closeModal}
-          footer={
-            <>
-              <button type="button" onClick={closeModal} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]">Cancel</button>
-              <button type="button" onClick={submitBandConversion} disabled={saving} className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50">{saving ? "Saving..." : "Save Conversion"}</button>
-            </>
-          }
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField label="Section">
-              <select className={inputClass} value={form.section || "LISTENING"} onChange={(e) => updateForm("section", e.target.value)}>
-                {["LISTENING", "READING"].map((section) => <option key={section} value={section}>{formatSection(section)}</option>)}
-              </select>
-            </FormField>
-            <FormField label="Category">
-              <select className={inputClass} value={form.category || "ACADEMIC"} onChange={(e) => updateForm("category", e.target.value)}>
-                {CATEGORY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-            </FormField>
-            <FormField label="Conversion JSON" className="sm:col-span-2">
-              <textarea rows={10} className={`${inputClass} font-mono text-xs`} value={form.payload || ""} onChange={(e) => updateForm("payload", e.target.value)} />
-            </FormField>
-          </div>
-          {formError && <p className="mt-4 text-xs text-rose-600">{formError}</p>}
-        </Modal>
+        <BandModal saving={saving} error={formError} onClose={closeModal} onSave={saveBand} />
       )}
 
       {modalType === "bulk" && (
-        <Modal
-          title="Bulk Import Test"
-          description="Upload or paste a full test as JSON."
+        <BulkImportModal
+          saving={saving}
+          error={formError}
           onClose={closeModal}
-          footer={
-            <>
-              <button type="button" onClick={closeModal} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]">Cancel</button>
-              <button type="button" onClick={submitBulkImport} disabled={saving} className="rounded-xl bg-[#FF2454] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50">{saving ? "Importing..." : "Import Test"}</button>
-            </>
-          }
-        >
-          <div className="space-y-4">
-            <FormField label="JSON File">
-              <input type="file" accept="application/json,.json" onChange={handleImportFile} className={inputClass} />
-            </FormField>
-            <FormField label="Import JSON">
-              <textarea rows={12} className={`${inputClass} font-mono text-xs`} value={form.json || ""} onChange={(e) => updateForm("json", e.target.value)} placeholder='{ "book": { ... }, "test": { ... } }' />
-            </FormField>
-          </div>
-          {formError && <p className="mt-4 text-xs text-rose-600">{formError}</p>}
-        </Modal>
+          onImport={importTest}
+        />
       )}
     </div>
   );

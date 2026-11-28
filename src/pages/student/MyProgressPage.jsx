@@ -30,10 +30,13 @@ import {
   X,
   FileText,
   Loader2,
+  MessageSquareText,
+  ClipboardCheck,
+  CircleHelp,
 } from "lucide-react";
 
 import StudentLayout from "./StudentLayout";
-import progressService from "../../services/progressService";
+import progressService from "../../services/student/resultService";
 
 // =====================================================
 // CONSTANTS
@@ -72,15 +75,24 @@ const skillDefinitions = [
 ];
 
 // =====================================================
-// HELPERS
+// GENERAL HELPERS
 // =====================================================
 
-const unwrap = (response) =>
-  response?.data?.data ?? response?.data ?? response ?? {};
+const unwrap = (response) => {
+  let value = response?.data?.data ?? response?.data ?? response ?? {};
+
+  if (value?.data && !Array.isArray(value.data)) {
+    value = value.data;
+  }
+
+  return value;
+};
 
 const getRows = (payload, keys = []) => {
   for (const key of keys) {
-    if (Array.isArray(payload?.[key])) return payload[key];
+    if (Array.isArray(payload?.[key])) {
+      return payload[key];
+    }
   }
 
   return [];
@@ -105,13 +117,15 @@ const getBand = (...values) => {
     (item) => item !== undefined && item !== null && item !== ""
   );
 
+  if (value === undefined) return 0;
+
   const number = Number(value);
 
   return Number.isFinite(number) ? number : 0;
 };
 
 const getResultObject = (item) =>
-  item?.mockScore || item?.result || item?.score || {};
+  item?.mockScore || item?.practiceResult || item?.result || item?.score || {};
 
 const getSkillScore = (result, snapshot, skill) => {
   const key = skill.toLowerCase();
@@ -122,6 +136,38 @@ const getSkillScore = (result, snapshot, skill) => {
     snapshot?.[`${key}Band`],
     snapshot?.[key]?.band
   );
+};
+
+const getRawSectionScore = (result, snapshot, skill) => {
+  const key = skill.toLowerCase();
+  const section = snapshot?.[key] || result?.[key] || {};
+
+  const rawScore = Number(section?.rawScore);
+  const maximumScore = Number(section?.maximumScore);
+  const totalQuestions = Number(section?.totalQuestions);
+
+  if (
+    section?.rawScore === undefined ||
+    section?.rawScore === null ||
+    section?.maximumScore === undefined ||
+    section?.maximumScore === null ||
+    !Number.isFinite(rawScore) ||
+    !Number.isFinite(maximumScore)
+  ) {
+    return null;
+  }
+
+  return {
+    rawScore,
+    maximumScore,
+    totalQuestions: Number.isFinite(totalQuestions)
+      ? totalQuestions
+      : maximumScore,
+    accuracy:
+      maximumScore > 0
+        ? Math.round((rawScore / maximumScore) * 100)
+        : 0,
+  };
 };
 
 const getOverallScore = (result, snapshot) =>
@@ -139,20 +185,147 @@ const normalizeResult = (item) => {
 
   return {
     id: item?.attemptId || item?.id,
-    name: test?.title || item?.testTitle || "IELTS Mock Test",
+    usageType: item?.usageType,
+    name: test?.title || item?.testTitle || "IELTS Test",
+
     date:
       item?.submittedAt ||
       item?.completedAt ||
       item?.startedAt ||
       result?.completedAt,
+
     band: getOverallScore(result, snapshot),
+
     listening: getSkillScore(result, snapshot, "Listening"),
     reading: getSkillScore(result, snapshot, "Reading"),
     writing: getSkillScore(result, snapshot, "Writing"),
     speaking: getSkillScore(result, snapshot, "Speaking"),
+
+    listeningRaw: getRawSectionScore(result, snapshot, "Listening"),
+    readingRaw: getRawSectionScore(result, snapshot, "Reading"),
+
     status: item?.status || "COMPLETED",
     raw: item,
   };
+};
+
+const formatStatus = (status) =>
+  String(status || "UNKNOWN").replaceAll("_", " ");
+
+const getStatusStyle = (status) => {
+  const value = String(status || "").toUpperCase();
+
+  if (["COMPLETED", "SUBMITTED", "APPROVED", "SUCCESS"].includes(value)) {
+    return "bg-[#DDF8EE] text-[#008A60]";
+  }
+
+  if (["FAILED", "REJECTED", "ERROR"].includes(value)) {
+    return "bg-[#FFE8EE] text-[#E11D48]";
+  }
+
+  if (
+    ["PROCESSING", "PENDING", "NEEDS_REVIEW", "IN_PROGRESS"].includes(value)
+  ) {
+    return "bg-[#FFF4E5] text-[#B7791F]";
+  }
+
+  return "bg-[#F4F7FD] text-[#506995] dark:bg-[#30232B] dark:text-[#C1B5C0]";
+};
+
+const getQuestionSections = (review) => {
+  const source = review?.sections || review?.review || review;
+
+  if (Array.isArray(source)) {
+    return source;
+  }
+
+  if (source && typeof source === "object") {
+    return Object.entries(source)
+      .filter(([, value]) => value && typeof value === "object")
+      .map(([section, value]) => ({
+        section,
+        ...(Array.isArray(value) ? { questions: value } : value),
+      }));
+  }
+
+  return [];
+};
+
+const getSectionQuestions = (section) =>
+  section?.questions ||
+  section?.items ||
+  section?.answers ||
+  [];
+
+const getStudentAnswer = (question) =>
+  question?.studentAnswer ??
+  question?.submittedAnswer ??
+  question?.answer ??
+  null;
+
+const getCorrectAnswers = (question) => {
+  const answers =
+    question?.correctAnswers ??
+    question?.acceptedAnswers ??
+    question?.answerKey?.acceptedAnswers;
+
+  if (answers === undefined || answers === null) return [];
+
+  return Array.isArray(answers) ? answers : [answers];
+};
+
+const displayAnswer = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return "Not answered";
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(displayAnswer).join(", ");
+  }
+
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
+
+  return String(value);
+};
+
+const getFeedbackSubmissions = (feedback, section) => {
+  const key = section.toLowerCase();
+
+  const direct =
+    feedback?.[key] ||
+    feedback?.[`${key}Submissions`] ||
+    feedback?.[`${key}Feedback`];
+
+  if (Array.isArray(direct)) return direct;
+
+  if (Array.isArray(direct?.submissions)) return direct.submissions;
+
+  return [];
+};
+
+const getEvaluationForSubmission = (submission) => {
+  const evaluations = submission?.evaluations || [];
+
+  if (!evaluations.length) return null;
+
+  return (
+    evaluations.find((item) => item?.isFinal) ||
+    evaluations[0]
+  );
+};
+
+const getEvaluationBand = (evaluation, field) => {
+  if (!evaluation) return "—";
+
+  const value = evaluation[field];
+
+  if (value === undefined || value === null) return "—";
+
+  const number = Number(value);
+
+  return Number.isFinite(number) ? number.toFixed(1) : String(value);
 };
 
 // =====================================================
@@ -164,15 +337,12 @@ function Panel({ children, className = "" }) {
     <section
       className={`
         min-w-0 rounded-2xl border border-[#E7ECF6]
-        bg-white p-4
-        shadow-[0_3px_14px_rgba(16,38,95,0.035)]
+        bg-white p-4 shadow-[0_3px_14px_rgba(16,38,95,0.035)]
         transition-all duration-200 ease-out
-        hover:-translate-y-1
-        hover:border-[#FF9BAF]
+        hover:-translate-y-1 hover:border-[#FF9BAF]
         hover:shadow-[0_12px_28px_rgba(16,38,95,0.10)]
         dark:border-[#49333D] dark:bg-[#211e27]
-        dark:hover:border-[#71404D]
-        sm:p-5
+        dark:hover:border-[#71404D] sm:p-5
         ${className}
       `}
     >
@@ -282,7 +452,21 @@ function BandBadge({ score }) {
     <span
       className={`inline-flex min-w-10 justify-center rounded-lg px-2 py-1 text-[11px] font-extrabold ${style}`}
     >
-      {score > 0 ? score.toFixed(1) : "—"}
+      {score > 0 ? Number(score).toFixed(1) : "—"}
+    </span>
+  );
+}
+
+// =====================================================
+// STATUS BADGE
+// =====================================================
+
+function StatusBadge({ status }) {
+  return (
+    <span
+      className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-extrabold ${getStatusStyle(status)}`}
+    >
+      {formatStatus(status)}
     </span>
   );
 }
@@ -295,6 +479,7 @@ function LoadingState() {
   return (
     <div className="flex min-h-[180px] flex-col items-center justify-center gap-3">
       <Loader2 className="animate-spin text-[#FF456C]" size={30} />
+
       <p className="text-xs font-semibold text-[#71809D] dark:text-[#BDB0BC]">
         Loading your progress...
       </p>
@@ -327,20 +512,477 @@ function EmptyState({ title, description, action }) {
 }
 
 // =====================================================
+// ANSWER REVIEW
+// =====================================================
+
+function AnswerReview({ review, loading, error }) {
+  if (loading) {
+    return <LoadingState />;
+  }
+
+  if (error) {
+    return (
+      <div className="rounded-xl bg-[#FFF0F3] p-4 text-xs text-[#C12B4C] dark:bg-[#30232B] dark:text-[#FF9BAF]">
+        {error}
+      </div>
+    );
+  }
+
+  const sections = getQuestionSections(review);
+
+  if (!sections.length) {
+    return (
+      <EmptyState
+        title="No answer review available"
+        description="Objective answer review will appear here when the submitted attempt contains reviewable questions."
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {sections.map((section, sectionIndex) => {
+        const questions = getSectionQuestions(section);
+
+        return (
+          <div
+            key={section?.section || section?.name || sectionIndex}
+            className="space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-black text-[#10265F] dark:text-white">
+                {formatStatus(section?.section || section?.name || "Section")}
+              </h3>
+
+              <span className="text-[11px] text-[#71809D] dark:text-[#BDB0BC]">
+                {questions.length} questions
+              </span>
+            </div>
+
+            {questions.length === 0 ? (
+              <p className="rounded-xl bg-[#F4F7FD] p-3 text-xs text-[#71809D] dark:bg-[#30232B] dark:text-[#BDB0BC]">
+                No questions available in this section.
+              </p>
+            ) : (
+              questions.map((question, questionIndex) => {
+                const studentAnswer = getStudentAnswer(question);
+                const correctAnswers = getCorrectAnswers(question);
+                const isCorrect = question?.isCorrect;
+                const hasEvaluation =
+                  isCorrect !== undefined && isCorrect !== null;
+
+                return (
+                  <div
+                    key={question?.questionId || question?.id || questionIndex}
+                    className="rounded-xl border border-[#E7ECF6] p-4 dark:border-[#49333D]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-black">
+                        Question {question?.questionNumber || questionIndex + 1}
+                      </p>
+
+                      {hasEvaluation ? (
+                        <StatusBadge
+                          status={isCorrect ? "COMPLETED" : "FAILED"}
+                        />
+                      ) : (
+                        <StatusBadge status="PENDING" />
+                      )}
+                    </div>
+
+                    {question?.questionGroup?.title && (
+                      <p className="mt-2 text-[11px] font-bold text-[#873BFA]">
+                        {question.questionGroup.title}
+                      </p>
+                    )}
+
+                    {question?.questionGroup?.passage && (
+                      <div className="mt-2 rounded-lg bg-[#F4F7FD] p-3 text-xs leading-6 text-[#506995] dark:bg-[#30232B] dark:text-[#C1B5C0]">
+                        {displayAnswer(question.questionGroup.passage)}
+                      </div>
+                    )}
+
+                    <div className="mt-3 text-xs leading-6 text-[#506995] dark:text-[#C1B5C0]">
+                      {question?.content?.question ||
+                        question?.content?.text ||
+                        question?.content?.prompt ||
+                        (typeof question?.content === "string"
+                          ? question.content
+                          : "Question content")}
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="rounded-lg bg-[#F4F7FD] p-3 dark:bg-[#30232B]">
+                        <p className="text-[10px] font-extrabold uppercase text-[#71809D] dark:text-[#BDB0BC]">
+                          Your answer
+                        </p>
+
+                        <p className="mt-1 break-words text-xs font-semibold">
+                          {displayAnswer(studentAnswer)}
+                        </p>
+                      </div>
+
+                      <div className="rounded-lg bg-[#E5F9F1] p-3 dark:bg-[#203C34]">
+                        <p className="text-[10px] font-extrabold uppercase text-[#008A60]">
+                          Correct answer
+                        </p>
+
+                        <p className="mt-1 break-words text-xs font-semibold text-[#006B4A] dark:text-[#9DE8C9]">
+                          {correctAnswers.length
+                            ? displayAnswer(correctAnswers)
+                            : "Not available"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#71809D] dark:text-[#BDB0BC]">
+                      <span>
+                        Marks: {question?.awardedMarks ?? "—"} /{" "}
+                        {question?.maximumMarks ?? question?.marks ?? "—"}
+                      </span>
+
+                      {question?.markingAvailable === false && (
+                        <span>Marking unavailable</span>
+                      )}
+                    </div>
+
+                    {question?.explanation && (
+                      <div className="mt-3 rounded-lg border border-[#E7ECF6] p-3 dark:border-[#49333D]">
+                        <p className="flex items-center gap-2 text-[11px] font-extrabold">
+                          <MessageSquareText size={14} className="text-[#873BFA]" />
+                          Explanation
+                        </p>
+
+                        <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-[#506995] dark:text-[#C1B5C0]">
+                          {displayAnswer(question.explanation)}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// =====================================================
+// AI FEEDBACK
+// =====================================================
+
+function EvaluationCard({ evaluation, submission, section, index }) {
+  const isWriting = section === "Writing";
+
+  const criteria = isWriting
+    ? [
+        ["Task Response", "taskResponseBand"],
+        ["Coherence & Cohesion", "coherenceBand"],
+        ["Lexical Resource", "lexicalBand"],
+        ["Grammar", "grammarBand"],
+      ]
+    : [
+        ["Fluency & Coherence", "fluencyBand"],
+        ["Lexical Resource", "lexicalBand"],
+        ["Grammar", "grammarBand"],
+        ["Pronunciation", "pronunciationBand"],
+      ];
+
+  const overallBand = getEvaluationBand(evaluation, "overallBand");
+
+  return (
+    <div
+      key={evaluation?.id || index}
+      className="rounded-xl border border-[#E7ECF6] p-4 dark:border-[#49333D]"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h4 className="text-sm font-black">
+            {isWriting
+              ? `Writing Task ${submission?.taskNumber || index + 1}`
+              : `Speaking Part ${submission?.partNumber || index + 1}`}
+          </h4>
+
+          <p className="mt-1 text-[10px] text-[#71809D] dark:text-[#BDB0BC]">
+            Evaluated: {getDate(evaluation?.evaluatedAt || evaluation?.createdAt)}
+          </p>
+        </div>
+
+        <div className="text-right">
+          <p className="text-[10px] text-[#71809D] dark:text-[#BDB0BC]">
+            Overall band
+          </p>
+
+          <p className="text-2xl font-black text-[#FF456C]">
+            {overallBand}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        {criteria.map(([label, field]) => (
+          <div
+            key={field}
+            className="rounded-lg bg-[#F4F7FD] p-3 dark:bg-[#30232B]"
+          >
+            <p className="text-[10px] text-[#71809D] dark:text-[#BDB0BC]">
+              {label}
+            </p>
+
+            <p className="mt-1 text-lg font-black">
+              {getEvaluationBand(evaluation, field)}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      {isWriting && submission?.responseText && (
+        <div className="mt-4">
+          <p className="text-[11px] font-extrabold">Your submitted response</p>
+
+          <div className="mt-2 max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#F4F7FD] p-3 text-xs leading-6 text-[#506995] dark:bg-[#30232B] dark:text-[#C1B5C0]">
+            {submission.responseText}
+          </div>
+
+          {submission?.wordCount !== undefined && (
+            <p className="mt-1 text-[10px] text-[#71809D] dark:text-[#BDB0BC]">
+              Word count: {submission.wordCount}
+            </p>
+          )}
+        </div>
+      )}
+
+      {isWriting && submission?.taskResponse && (
+        <div className="mt-4 rounded-lg bg-[#F4F7FD] p-3 dark:bg-[#30232B]">
+          <p className="text-[11px] font-extrabold">Task response</p>
+          <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-[#506995] dark:text-[#C1B5C0]">
+            {displayAnswer(submission.taskResponse)}
+          </p>
+        </div>
+      )}
+
+      {!isWriting && submission?.transcript && (
+        <div className="mt-4">
+          <p className="text-[11px] font-extrabold">Transcript</p>
+
+          <div className="mt-2 max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#F4F7FD] p-3 text-xs leading-6 text-[#506995] dark:bg-[#30232B] dark:text-[#C1B5C0]">
+            {submission.transcript}
+          </div>
+        </div>
+      )}
+
+      {evaluation?.feedback && (
+        <div className="mt-4 rounded-lg border border-[#E7ECF6] p-3 dark:border-[#49333D]">
+          <p className="flex items-center gap-2 text-[11px] font-extrabold">
+            <MessageSquareText size={14} className="text-[#1680E8]" />
+            AI Feedback
+          </p>
+
+          <div className="mt-2 whitespace-pre-wrap text-xs leading-6 text-[#506995] dark:text-[#C1B5C0]">
+            {typeof evaluation.feedback === "string"
+              ? evaluation.feedback
+              : displayAnswer(evaluation.feedback)}
+          </div>
+        </div>
+      )}
+
+      {evaluation?.transcriptHighlights && (
+        <div className="mt-3 rounded-lg bg-[#F4F7FD] p-3 dark:bg-[#30232B]">
+          <p className="text-[11px] font-extrabold">Transcript highlights</p>
+          <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-[#506995] dark:text-[#C1B5C0]">
+            {displayAnswer(evaluation.transcriptHighlights)}
+          </p>
+        </div>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <StatusBadge status={evaluation?.status || "PENDING"} />
+
+        {evaluation?.isFinal && (
+          <span className="rounded-full bg-[#DDF8EE] px-2.5 py-1 text-[10px] font-extrabold text-[#008A60]">
+            Final evaluation
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FeedbackSection({ feedback, loading, error, section }) {
+  if (loading) return <LoadingState />;
+
+  if (error) {
+    return (
+      <div className="rounded-xl bg-[#FFF0F3] p-4 text-xs text-[#C12B4C] dark:bg-[#30232B] dark:text-[#FF9BAF]">
+        {error}
+      </div>
+    );
+  }
+
+  const submissions = getFeedbackSubmissions(feedback, section);
+
+  if (!submissions.length) {
+    return (
+      <EmptyState
+        title={`No ${section.toLowerCase()} submission found`}
+        description="Submitted responses and their AI evaluation details will appear here."
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {submissions.map((submission, index) => {
+        const evaluation = getEvaluationForSubmission(submission);
+
+        return (
+          <div
+            key={submission?.id || index}
+            className="space-y-3"
+          >
+            {!evaluation ? (
+              <div className="rounded-xl border border-[#E7ECF6] p-4 dark:border-[#49333D]">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-black">
+                    {section === "Writing"
+                      ? `Writing Task ${submission?.taskNumber || index + 1}`
+                      : `Speaking Part ${submission?.partNumber || index + 1}`}
+                  </p>
+
+                  <StatusBadge status="PENDING" />
+                </div>
+
+                <p className="mt-2 text-xs text-[#71809D] dark:text-[#BDB0BC]">
+                  Your submission is available, but an evaluation has not been recorded yet.
+                </p>
+              </div>
+            ) : (
+              <EvaluationCard
+                evaluation={evaluation}
+                submission={submission}
+                section={section}
+                index={index}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// =====================================================
+// EVALUATION STATUS
+// =====================================================
+
+function EvaluationStatus({ status, loading, error }) {
+  if (loading) return <LoadingState />;
+
+  if (error) {
+    return (
+      <div className="rounded-xl bg-[#FFF0F3] p-4 text-xs text-[#C12B4C] dark:bg-[#30232B] dark:text-[#FF9BAF]">
+        {error}
+      </div>
+    );
+  }
+
+  if (!status) {
+    return (
+      <EmptyState
+        title="Evaluation status unavailable"
+        description="Status information could not be loaded for this attempt."
+      />
+    );
+  }
+
+  const sections =
+    status?.sections ||
+    status?.evaluationStatus ||
+    status?.statuses ||
+    {};
+
+  const entries = Array.isArray(sections)
+    ? sections.map((item) => [
+        item?.section || item?.module || item?.name || "Section",
+        item?.status || item?.evaluationStatus || "UNKNOWN",
+      ])
+    : Object.entries(sections);
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl bg-[#F4F7FD] p-4 dark:bg-[#30232B]">
+        <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#71809D] dark:text-[#BDB0BC]">
+          Overall evaluation
+        </p>
+
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-lg font-black">
+            {formatStatus(status?.overallStatus || status?.status || "UNKNOWN")}
+          </p>
+
+          <StatusBadge
+            status={status?.overallStatus || status?.status}
+          />
+        </div>
+      </div>
+
+      {entries.length > 0 ? (
+        <div className="space-y-2">
+          {entries.map(([section, value]) => {
+            const sectionStatus =
+              typeof value === "object"
+                ? value?.status || value?.evaluationStatus
+                : value;
+
+            return (
+              <div
+                key={section}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E7ECF6] p-4 dark:border-[#49333D]"
+              >
+                <div className="flex items-center gap-3">
+                  {section.toUpperCase().includes("LISTENING") ? (
+                    <Headphones size={18} className="text-[#FF456C]" />
+                  ) : section.toUpperCase().includes("READING") ? (
+                    <BookOpen size={18} className="text-[#873BFA]" />
+                  ) : section.toUpperCase().includes("WRITING") ? (
+                    <PenLine size={18} className="text-[#1680E8]" />
+                  ) : (
+                    <Mic size={18} className="text-[#00A879]" />
+                  )}
+
+                  <p className="text-xs font-extrabold">
+                    {formatStatus(section)}
+                  </p>
+                </div>
+
+                <StatusBadge status={sectionStatus} />
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-xs leading-5 text-[#71809D] dark:text-[#BDB0BC]">
+          No individual section statuses were returned by the server.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// =====================================================
 // MAIN COMPONENT
 // =====================================================
 
 export default function MyProgressPage() {
   const navigate = useNavigate();
 
-  // UI states
   const [period, setPeriod] = useState("Overview");
-  const [activityPeriod, setActivityPeriod] = useState("Last 7 days");
   const [testFilter, setTestFilter] = useState("All tests");
   const [selectedTest, setSelectedTest] = useState(null);
   const [activeHistoryTab, setActiveHistoryTab] = useState("Mock tests");
 
-  // API states
   const [tests, setTests] = useState([]);
   const [practiceHistory, setPracticeHistory] = useState([]);
   const [mockHistory, setMockHistory] = useState([]);
@@ -349,8 +991,26 @@ export default function MyProgressPage() {
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
+  // Detail API states
+
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  const [activeDetailTab, setActiveDetailTab] = useState("Overview");
+
+  const [reviewData, setReviewData] = useState(null);
+  const [feedbackData, setFeedbackData] = useState(null);
+  const [statusData, setStatusData] = useState(null);
+
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [statusLoading, setStatusLoading] = useState(false);
+
+  const [reviewError, setReviewError] = useState("");
+  const [feedbackError, setFeedbackError] = useState("");
+  const [statusError, setStatusError] = useState("");
+
   // =====================================================
-  // LOAD PROGRESS APIs
+  // LOAD PROGRESS
   // =====================================================
 
   const loadProgress = useCallback(async (isRefresh = false) => {
@@ -363,62 +1023,39 @@ export default function MyProgressPage() {
     setError("");
 
     try {
-      const [
-        resultsResponse,
-        mockResponse,
-        practiceResponse,
-      ] = await Promise.allSettled([
-        progressService.getResults(1, 50, "FULL_MOCK"),
-        progressService.getMockHistory(1, 50),
-        progressService.getPracticeHistory(1, 50),
-      ]);
+      const response = await progressService.getResults(1, 10);
+      const payload = unwrap(response);
 
-      const errors = [];
+      const rows = getRows(payload, ["results", "items"]);
 
-      // Results API
-      if (resultsResponse.status === "fulfilled") {
-        const payload = unwrap(resultsResponse.value);
+      const validRows = rows.filter(
+        (item) => item?.attemptId || item?.id
+      );
 
-        const rows = getRows(payload, [
-          "results",
-          "items",
-        ]);
+      const mockRows = validRows.filter(
+        (item) => item?.usageType === "FULL_MOCK"
+      );
 
-        setTests(rows.map(normalizeResult).filter((item) => item.id));
-      } else {
-        setTests([]);
-        errors.push("Test results could not be loaded.");
-      }
+      const practiceRows = validRows.filter(
+        (item) => item?.usageType === "PRACTICE"
+      );
 
-      // Mock history API
-      if (mockResponse.status === "fulfilled") {
-        const payload = unwrap(mockResponse.value);
+      setTests(
+        mockRows.map(normalizeResult).filter((item) => item.id)
+      );
 
-        setMockHistory(
-          getRows(payload, ["items", "attempts", "history"])
-        );
-      } else {
-        setMockHistory([]);
-        errors.push("Mock history could not be loaded.");
-      }
-
-      // Practice history API
-      if (practiceResponse.status === "fulfilled") {
-        const payload = unwrap(practiceResponse.value);
-
-        setPracticeHistory(
-          getRows(payload, ["items", "attempts", "history"])
-        );
-      } else {
-        setPracticeHistory([]);
-        errors.push("Practice history could not be loaded.");
-      }
-
-      if (errors.length) {
-        setError(errors.join(" "));
-      }
+      setMockHistory(mockRows);
+      setPracticeHistory(practiceRows);
     } catch (err) {
-      setError(err?.message || "Unable to load progress.");
+      setTests([]);
+      setMockHistory([]);
+      setPracticeHistory([]);
+
+      setError(
+        err?.response?.data?.message ||
+        err?.message ||
+        "Unable to load progress."
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -428,6 +1065,136 @@ export default function MyProgressPage() {
   useEffect(() => {
     loadProgress();
   }, [loadProgress]);
+
+  // =====================================================
+  // RESET DETAIL DATA
+  // =====================================================
+
+  const resetDetailData = () => {
+    setReviewData(null);
+    setFeedbackData(null);
+    setStatusData(null);
+
+    setReviewError("");
+    setFeedbackError("");
+    setStatusError("");
+
+    setDetailError("");
+    setActiveDetailTab("Overview");
+  };
+
+  // =====================================================
+  // LOAD RESULT DETAILS + REVIEW + FEEDBACK + STATUS
+  // =====================================================
+
+  const handleViewTest = async (test) => {
+    if (!test?.id) return;
+
+    setSelectedTest(test);
+    resetDetailData();
+
+    setDetailLoading(true);
+    setReviewLoading(true);
+    setFeedbackLoading(true);
+    setStatusLoading(true);
+
+    const attemptId = test.id;
+
+    // Overall result
+
+    const resultPromise = progressService
+      .getResultByAttemptId(attemptId)
+      .then((response) => {
+        const payload = unwrap(response);
+        const normalized = normalizeResult(payload);
+
+        setSelectedTest((current) => {
+          if (!current || current.id !== attemptId) return current;
+
+          return {
+            ...current,
+            ...normalized,
+            detail: payload,
+          };
+        });
+      })
+      .catch((err) => {
+        setDetailError(
+          err?.response?.data?.message ||
+          err?.message ||
+          "Unable to load overall result."
+        );
+      })
+      .finally(() => {
+        setDetailLoading(false);
+      });
+
+    // Objective answer review
+
+    const reviewPromise = progressService
+      .getAttemptReview(attemptId)
+      .then((response) => {
+        setReviewData(unwrap(response));
+      })
+      .catch((err) => {
+        setReviewError(
+          err?.response?.data?.message ||
+          err?.message ||
+          "Unable to load answer review."
+        );
+      })
+      .finally(() => {
+        setReviewLoading(false);
+      });
+
+    // Writing and Speaking feedback
+
+    const feedbackPromise = progressService
+      .getAttemptFeedback(attemptId)
+      .then((response) => {
+        setFeedbackData(unwrap(response));
+      })
+      .catch((err) => {
+        setFeedbackError(
+          err?.response?.data?.message ||
+          err?.message ||
+          "Unable to load AI feedback."
+        );
+      })
+      .finally(() => {
+        setFeedbackLoading(false);
+      });
+
+    // Evaluation status
+
+    const statusPromise = progressService
+      .getAttemptStatus(attemptId)
+      .then((response) => {
+        setStatusData(unwrap(response));
+      })
+      .catch((err) => {
+        setStatusError(
+          err?.response?.data?.message ||
+          err?.message ||
+          "Unable to load evaluation status."
+        );
+      })
+      .finally(() => {
+        setStatusLoading(false);
+      });
+
+    await Promise.allSettled([
+      resultPromise,
+      reviewPromise,
+      feedbackPromise,
+      statusPromise,
+    ]);
+  };
+
+  const closeDetails = () => {
+    setSelectedTest(null);
+    resetDetailData();
+  };
 
   // =====================================================
   // FILTER TESTS
@@ -485,9 +1252,10 @@ export default function MyProgressPage() {
         new Date(b.date || 0).getTime()
     );
 
-    const previousTest = sorted.length > 1
-      ? sorted[sorted.length - 2]
-      : null;
+    const previousTest =
+      sorted.length > 1
+        ? sorted[sorted.length - 2]
+        : null;
 
     return skillDefinitions.map((skill) => {
       const key = skill.name.toLowerCase();
@@ -505,21 +1273,23 @@ export default function MyProgressPage() {
   // =====================================================
 
   const completedMocks = mockHistory.filter((item) =>
-    ["SUBMITTED", "EVALUATED", "COMPLETED"].includes(
+    ["SUBMITTED", "AUTO_SUBMITTED"].includes(
       String(item?.status || "").toUpperCase()
     )
   );
 
   const completedPractice = practiceHistory.filter((item) =>
-    ["SUBMITTED", "EVALUATED", "COMPLETED"].includes(
+    ["SUBMITTED", "AUTO_SUBMITTED"].includes(
       String(item?.status || "").toUpperCase()
     )
   );
 
-  const averageBand = tests.length
+  const scoredTests = tests.filter((test) => test.band > 0);
+
+  const averageBand = scoredTests.length
     ? (
-        tests.reduce((sum, test) => sum + test.band, 0) /
-        tests.length
+        scoredTests.reduce((sum, test) => sum + test.band, 0) /
+        scoredTests.length
       ).toFixed(1)
     : "—";
 
@@ -552,7 +1322,6 @@ export default function MyProgressPage() {
   return (
     <StudentLayout>
       <div className="progress-page mx-auto w-full max-w-[1800px] min-w-0 space-y-5 px-3 pb-8 text-[#10265F] sm:px-5 lg:px-6 dark:text-[#FFF8FA]">
-
         <style>{`
           html.dark .progress-page {
             color: #FFF8FA !important;
@@ -614,12 +1383,10 @@ export default function MyProgressPage() {
           }
         `}</style>
 
-        {/* HERO SECTION */}
+        {/* HERO */}
 
         <section className="progress-hero relative grid min-h-[150px] overflow-hidden rounded-2xl border border-[#E7ECF6] bg-gradient-to-r from-white via-[#F5F7FF] to-[#FFF0F4] dark:border-[#49333D] dark:from-[#211B22] dark:via-[#292029] dark:to-[#30232B] lg:grid-cols-[minmax(0,1fr)_280px]">
-
           <div className="relative z-10 p-5 sm:p-6">
-
             <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#FF456C]">
               My progress
             </p>
@@ -688,7 +1455,7 @@ export default function MyProgressPage() {
           </button>
         </div>
 
-        {/* API ERROR */}
+        {/* ERROR */}
 
         {error && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FFC7D2] bg-[#FFF0F3] px-4 py-3 text-xs text-[#C12B4C] dark:border-[#71404D] dark:bg-[#30232B] dark:text-[#FF9BAF]">
@@ -715,9 +1482,6 @@ export default function MyProgressPage() {
           </Panel>
         ) : (
           <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[1.05fr_1fr_1fr]">
-
-            {/* OVERALL BAND */}
-
             <Panel>
               <SectionTitle
                 title="Overall Band Score"
@@ -771,8 +1535,6 @@ export default function MyProgressPage() {
               )}
             </Panel>
 
-            {/* SKILL SCORES */}
-
             <Panel>
               <SectionTitle
                 title="Skill Performance"
@@ -782,9 +1544,7 @@ export default function MyProgressPage() {
               <div className="space-y-4">
                 {skills.map((skill) => {
                   const Icon = skill.icon;
-
-                  const difference =
-                    skill.score - skill.previous;
+                  const difference = skill.score - skill.previous;
 
                   return (
                     <div
@@ -805,9 +1565,7 @@ export default function MyProgressPage() {
                           </span>
 
                           <span className="text-sm font-black">
-                            {skill.score
-                              ? skill.score.toFixed(1)
-                              : "—"}
+                            {skill.score ? skill.score.toFixed(1) : "—"}
                           </span>
                         </div>
 
@@ -824,15 +1582,9 @@ export default function MyProgressPage() {
                         {skill.score > 0 && skill.previous > 0 && (
                           <p className="mt-1 flex items-center gap-1 text-[10px] text-[#71809D] dark:text-[#BDB0BC]">
                             {difference >= 0 ? (
-                              <TrendingUp
-                                size={11}
-                                className="text-[#00A879]"
-                              />
+                              <TrendingUp size={11} className="text-[#00A879]" />
                             ) : (
-                              <TrendingDown
-                                size={11}
-                                className="text-[#E11D48]"
-                              />
+                              <TrendingDown size={11} className="text-[#E11D48]" />
                             )}
 
                             {difference > 0 ? "+" : ""}
@@ -846,8 +1598,6 @@ export default function MyProgressPage() {
               </div>
             </Panel>
 
-            {/* QUICK STATS */}
-
             <Panel>
               <SectionTitle
                 title="Your Statistics"
@@ -855,69 +1605,66 @@ export default function MyProgressPage() {
               />
 
               <div className="grid grid-cols-2 gap-3">
+                {[
+                  {
+                    label: "Scored tests",
+                    value: tests.length,
+                    icon: BarChart3,
+                    bg: "bg-[#FFF0F3]",
+                    color: "#FF456C",
+                  },
+                  {
+                    label: "Average band",
+                    value: averageBand,
+                    icon: Activity,
+                    bg: "bg-[#F3EAFF]",
+                    color: "#873BFA",
+                  },
+                  {
+                    label: "Completed mocks",
+                    value: completedMocks.length,
+                    icon: FileText,
+                    bg: "bg-[#EAF4FF]",
+                    color: "#1680E8",
+                  },
+                  {
+                    label: "Completed practice",
+                    value: completedPractice.length,
+                    icon: CheckCircle2,
+                    bg: "bg-[#E5F9F1]",
+                    color: "#00A879",
+                  },
+                ].map((item) => {
+                  const Icon = item.icon;
 
-                <div className="rounded-xl bg-[#FFF0F3] p-3 dark:bg-[#49232F]">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#FF456C] dark:bg-[#30232B]">
-                    <BarChart3 size={18} />
-                  </span>
+                  return (
+                    <div
+                      key={item.label}
+                      className="rounded-xl bg-[#F4F7FD] p-3 dark:bg-[#30232B]"
+                    >
+                      <span
+                        className={`flex h-9 w-9 items-center justify-center rounded-xl bg-white dark:bg-[#211e27]`}
+                        style={{ color: item.color }}
+                      >
+                        <Icon size={18} />
+                      </span>
 
-                  <p className="mt-3 text-xl font-black text-[#10265F] dark:text-white">
-                    {tests.length}
-                  </p>
+                      <p className="mt-3 text-xl font-black">
+                        {item.value}
+                      </p>
 
-                  <p className="mt-1 text-[10px] font-semibold text-[#71809D] dark:text-[#BDB0BC]">
-                    Scored tests
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-[#F3EAFF] p-3 dark:bg-[#382747]">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#873BFA] dark:bg-[#30232B]">
-                    <Activity size={18} />
-                  </span>
-
-                  <p className="mt-3 text-xl font-black text-[#10265F] dark:text-white">
-                    {averageBand}
-                  </p>
-
-                  <p className="mt-1 text-[10px] font-semibold text-[#71809D] dark:text-[#BDB0BC]">
-                    Average band
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-[#EAF4FF] p-3 dark:bg-[#25354A]">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#1680E8] dark:bg-[#30232B]">
-                    <FileText size={18} />
-                  </span>
-
-                  <p className="mt-3 text-xl font-black text-[#10265F] dark:text-white">
-                    {completedMocks.length}
-                  </p>
-
-                  <p className="mt-1 text-[10px] font-semibold text-[#71809D] dark:text-[#BDB0BC]">
-                    Completed mocks
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-[#E5F9F1] p-3 dark:bg-[#203C34]">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#00A879] dark:bg-[#30232B]">
-                    <CheckCircle2 size={18} />
-                  </span>
-
-                  <p className="mt-3 text-xl font-black text-[#10265F] dark:text-white">
-                    {completedPractice.length}
-                  </p>
-
-                  <p className="mt-1 text-[10px] font-semibold text-[#71809D] dark:text-[#BDB0BC]">
-                    Completed practice
-                  </p>
-                </div>
-
+                      <p className="mt-1 text-[10px] font-semibold text-[#71809D] dark:text-[#BDB0BC]">
+                        {item.label}
+                      </p>
+                    </div>
+                  );
+                })}
               </div>
             </Panel>
           </div>
         )}
 
-        {/* HISTORY SECTION */}
+        {/* LEARNING HISTORY */}
 
         <Panel>
           <SectionTitle
@@ -974,9 +1721,8 @@ export default function MyProgressPage() {
             <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {activeHistory.map((item, index) => {
                 const title =
-                  item?.testVersion?.test?.title ||
                   item?.test?.title ||
-                  item?.title ||
+                  item?.testTitle ||
                   (activeHistoryTab === "Mock tests"
                     ? "IELTS Mock Test"
                     : "IELTS Practice");
@@ -984,10 +1730,11 @@ export default function MyProgressPage() {
                 const date =
                   item?.submittedAt ||
                   item?.completedAt ||
-                  item?.startedAt ||
-                  item?.createdAt;
+                  item?.startedAt;
 
                 const status = item?.status || "UNKNOWN";
+                const result = getResultObject(item);
+                const snapshot = result?.scoreSnapshot || {};
 
                 return (
                   <div
@@ -1003,9 +1750,7 @@ export default function MyProgressPage() {
                         )}
                       </span>
 
-                      <span className="rounded-full bg-[#F4F7FD] px-2.5 py-1 text-[10px] font-bold text-[#506995] dark:bg-[#30232B] dark:text-[#C1B5C0]">
-                        {String(status).replaceAll("_", " ")}
-                      </span>
+                      <StatusBadge status={status} />
                     </div>
 
                     <h3 className="mt-3 line-clamp-2 text-sm font-extrabold text-[#10265F] dark:text-white">
@@ -1020,9 +1765,40 @@ export default function MyProgressPage() {
 
                       <span className="flex items-center gap-1">
                         <Clock size={13} />
-                        {status}
+                        {formatStatus(status)}
                       </span>
                     </div>
+
+                    {activeHistoryTab === "Practice" && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {["Listening", "Reading"].map((skill) => {
+                          const score = getRawSectionScore(
+                            result,
+                            snapshot,
+                            skill
+                          );
+
+                          if (!score) return null;
+
+                          return (
+                            <span
+                              key={skill}
+                              className="rounded-lg bg-[#F4F7FD] px-2.5 py-1.5 text-[10px] font-bold text-[#506995] dark:bg-[#30232B] dark:text-[#C1B5C0]"
+                            >
+                              {skill}: {score.rawScore}/{score.maximumScore} ({score.accuracy}%)
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleViewTest(normalizeResult(item))}
+                      className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-[#FF9BAF] px-3 py-2 text-[11px] font-bold text-[#FF456C] transition hover:bg-[#FFF0F3] dark:border-[#71404D] dark:hover:bg-[#30232B]"
+                    >
+                      View result details <ArrowRight size={13} />
+                    </button>
                   </div>
                 );
               })}
@@ -1030,7 +1806,7 @@ export default function MyProgressPage() {
           )}
         </Panel>
 
-        {/* TEST RESULTS TABLE */}
+        {/* MOCK TEST RESULTS TABLE */}
 
         <Panel>
           <SectionTitle
@@ -1081,19 +1857,9 @@ export default function MyProgressPage() {
                     <th className="rounded-l-lg px-3 py-3 font-extrabold">
                       Test name
                     </th>
-
-                    <th className="px-3 py-3 font-extrabold">
-                      Date
-                    </th>
-
-                    <th className="px-3 py-3 font-extrabold">
-                      Overall band
-                    </th>
-
-                    <th className="px-3 py-3 font-extrabold">
-                      Skills
-                    </th>
-
+                    <th className="px-3 py-3 font-extrabold">Date</th>
+                    <th className="px-3 py-3 font-extrabold">Overall band</th>
+                    <th className="px-3 py-3 font-extrabold">Skills</th>
                     <th className="rounded-r-lg px-3 py-3 font-extrabold">
                       Action
                     </th>
@@ -1130,7 +1896,7 @@ export default function MyProgressPage() {
                       <td className="px-3 py-3">
                         <button
                           type="button"
-                          onClick={() => setSelectedTest(test)}
+                          onClick={() => handleViewTest(test)}
                           className="rounded-lg border border-[#FF9BAF] px-3 py-1.5 text-[11px] font-bold text-[#FF456C] transition hover:bg-[#FFF0F3] dark:border-[#71404D] dark:hover:bg-[#30232B]"
                         >
                           View
@@ -1144,19 +1910,16 @@ export default function MyProgressPage() {
           )}
         </Panel>
 
-        {/* STRENGTHS + IMPROVEMENT + NEXT STEPS */}
+        {/* STRENGTHS AND NEXT STEPS */}
 
         <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-3">
-
           <Panel>
             <div className="mb-4 flex items-center gap-2">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E5F9F1] text-[#00A879]">
                 <Trophy size={19} />
               </span>
 
-              <h3 className="text-sm font-extrabold">
-                Strengths
-              </h3>
+              <h3 className="text-sm font-extrabold">Strengths</h3>
             </div>
 
             <div className="space-y-3">
@@ -1186,9 +1949,7 @@ export default function MyProgressPage() {
                 <Target size={19} />
               </span>
 
-              <h3 className="text-sm font-extrabold">
-                Areas to improve
-              </h3>
+              <h3 className="text-sm font-extrabold">Areas to improve</h3>
             </div>
 
             <div className="space-y-3">
@@ -1218,9 +1979,7 @@ export default function MyProgressPage() {
                 <Target size={19} />
               </span>
 
-              <h3 className="text-sm font-extrabold">
-                Recommended next steps
-              </h3>
+              <h3 className="text-sm font-extrabold">Recommended next steps</h3>
             </div>
 
             <div className="space-y-3">
@@ -1266,7 +2025,7 @@ export default function MyProgressPage() {
           </Panel>
         </div>
 
-        {/* EXTRA INSIGHT STRIP */}
+        {/* INSIGHT STRIP */}
 
         <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
@@ -1322,9 +2081,7 @@ export default function MyProgressPage() {
                     {item.label}
                   </p>
 
-                  <p className="mt-1 text-xl font-black">
-                    {item.value}
-                  </p>
+                  <p className="mt-1 text-xl font-black">{item.value}</p>
 
                   <p className="mt-1 text-[10px] text-[#71809D] dark:text-[#BDB0BC]">
                     {item.detail}
@@ -1340,14 +2097,16 @@ export default function MyProgressPage() {
         </p>
       </div>
 
-      {/* TEST DETAILS MODAL */}
+      {/* =====================================================
+          RESULT DETAILS MODAL
+      ===================================================== */}
 
       {selectedTest && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#081633]/60 p-3 backdrop-blur-sm sm:p-4"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
-              setSelectedTest(null);
+              closeDetails();
             }
           }}
         >
@@ -1355,12 +2114,16 @@ export default function MyProgressPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="test-modal-title"
-            className="progress-modal-content my-auto max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl dark:bg-[#211e27] sm:p-6"
+            className="progress-modal-content my-auto max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl dark:bg-[#211e27] sm:p-6"
           >
+            {/* MODAL HEADER */}
+
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#FF456C]">
-                  Mock test result
+                  {selectedTest.usageType === "PRACTICE"
+                    ? "Practice result"
+                    : "Mock test result"}
                 </p>
 
                 <h2
@@ -1377,7 +2140,7 @@ export default function MyProgressPage() {
 
               <button
                 type="button"
-                onClick={() => setSelectedTest(null)}
+                onClick={closeDetails}
                 aria-label="Close result details"
                 className="shrink-0 rounded-xl border border-[#E2E8F5] p-2 text-[#506995] transition hover:bg-[#FFF0F3] hover:text-[#FF456C] dark:border-[#49333D] dark:text-[#C1B5C0]"
               >
@@ -1385,76 +2148,225 @@ export default function MyProgressPage() {
               </button>
             </div>
 
-            <div className="mt-5 flex flex-wrap items-center gap-5 rounded-2xl bg-gradient-to-r from-[#FFF0F3] to-[#F5F7FF] p-4 dark:from-[#30232B] dark:to-[#30232B]">
-              <BandRing
-                score={selectedTest.band}
-                size={105}
-                stroke={9}
-              />
+            {/* DETAIL API ERRORS */}
 
-              <div>
-                <p className="text-xs text-[#71809D] dark:text-[#BDB0BC]">
-                  Overall band score
-                </p>
-
-                <p className="mt-1 text-3xl font-black">
-                  {selectedTest.band > 0
-                    ? selectedTest.band.toFixed(1)
-                    : "—"}
-                </p>
-
-                <p className="mt-1 text-xs text-[#506995] dark:text-[#C1B5C0]">
-                  Target: {TARGET_SCORE.toFixed(1)}
-                </p>
+            {detailError && (
+              <div className="mt-4 rounded-xl border border-[#FFC7D2] bg-[#FFF0F3] px-3 py-2 text-xs text-[#C12B4C] dark:border-[#71404D] dark:bg-[#30232B] dark:text-[#FF9BAF]">
+                {detailError}
               </div>
-            </div>
+            )}
 
-            <h3 className="mt-5 text-sm font-extrabold">
-              Skill breakdown
-            </h3>
+            {/* DETAIL NAVIGATION */}
 
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {skills.map((skill) => {
-                const Icon = skill.icon;
-                const score =
-                  selectedTest[skill.name.toLowerCase()] || 0;
+            <div className="mt-5 flex flex-wrap gap-2 border-b border-[#E7ECF6] pb-4 dark:border-[#49333D]">
+              {[
+                { label: "Overview", icon: BarChart3 },
+                { label: "Answer Review", icon: ClipboardCheck },
+                { label: "AI Feedback", icon: MessageSquareText },
+                { label: "Status", icon: Activity },
+              ].map((tab) => {
+                const Icon = tab.icon;
 
                 return (
-                  <div
-                    key={skill.name}
-                    className="flex items-center gap-3 rounded-xl border border-[#E7ECF6] p-3 dark:border-[#49333D]"
+                  <button
+                    key={tab.label}
+                    type="button"
+                    onClick={() => setActiveDetailTab(tab.label)}
+                    className={`inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-[11px] font-extrabold transition ${
+                      activeDetailTab === tab.label
+                        ? "bg-[#FF456C] text-white"
+                        : "border border-[#E7ECF6] text-[#506995] hover:border-[#FF9BAF] dark:border-[#49333D] dark:text-[#C1B5C0]"
+                    }`}
                   >
-                    <span
-                      className={`flex h-10 w-10 items-center justify-center rounded-xl ${skill.bg}`}
-                      style={{ color: skill.color }}
-                    >
-                      <Icon size={19} />
-                    </span>
-
-                    <div>
-                      <p className="text-xs text-[#71809D] dark:text-[#BDB0BC]">
-                        {skill.name}
-                      </p>
-
-                      <p className="mt-1 text-lg font-black">
-                        {score ? score.toFixed(1) : "—"}
-                      </p>
-                    </div>
-                  </div>
+                    <Icon size={14} />
+                    {tab.label}
+                  </button>
                 );
               })}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedTest(null);
-                navigate("/mock-tests");
-              }}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF456C] py-3 text-sm font-bold text-white transition hover:bg-[#E81745]"
-            >
-              Go to mock tests <ArrowRight size={16} />
-            </button>
+            {/* OVERVIEW TAB */}
+
+            {activeDetailTab === "Overview" && (
+              <div className="mt-5">
+                {detailLoading && (
+                  <div className="mb-4 flex items-center gap-2 text-xs font-semibold text-[#71809D] dark:text-[#BDB0BC]">
+                    <Loader2 size={15} className="animate-spin text-[#FF456C]" />
+                    Loading overall result...
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-5 rounded-2xl bg-gradient-to-r from-[#FFF0F3] to-[#F5F7FF] p-4 dark:from-[#30232B] dark:to-[#30232B]">
+                  <BandRing
+                    score={selectedTest.band}
+                    size={115}
+                    stroke={9}
+                  />
+
+                  <div>
+                    <p className="text-xs text-[#71809D] dark:text-[#BDB0BC]">
+                      Overall band score
+                    </p>
+
+                    <p className="mt-1 text-3xl font-black">
+                      {selectedTest.band > 0
+                        ? selectedTest.band.toFixed(1)
+                        : "—"}
+                    </p>
+
+                    <p className="mt-1 text-xs text-[#506995] dark:text-[#C1B5C0]">
+                      Target: {TARGET_SCORE.toFixed(1)}
+                    </p>
+                  </div>
+                </div>
+
+                <h3 className="mt-5 text-sm font-extrabold">
+                  Skill breakdown
+                </h3>
+
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {skillDefinitions.map((skill) => {
+                    const Icon = skill.icon;
+                    const key = skill.name.toLowerCase();
+                    const score = selectedTest[key] || 0;
+
+                    const rawScore =
+                      key === "listening"
+                        ? selectedTest.listeningRaw
+                        : key === "reading"
+                          ? selectedTest.readingRaw
+                          : null;
+
+                    return (
+                      <div
+                        key={skill.name}
+                        className="flex items-center gap-3 rounded-xl border border-[#E7ECF6] p-3 dark:border-[#49333D]"
+                      >
+                        <span
+                          className={`flex h-10 w-10 items-center justify-center rounded-xl ${skill.bg}`}
+                          style={{ color: skill.color }}
+                        >
+                          <Icon size={19} />
+                        </span>
+
+                        <div>
+                          <p className="text-xs text-[#71809D] dark:text-[#BDB0BC]">
+                            {skill.name}
+                          </p>
+
+                          <p className="mt-1 text-lg font-black">
+                            {score > 0
+                              ? score.toFixed(1)
+                              : rawScore
+                                ? `${rawScore.rawScore}/${rawScore.maximumScore}`
+                                : "—"}
+                          </p>
+
+                          {rawScore && score <= 0 && (
+                            <p className="text-[10px] text-[#71809D] dark:text-[#BDB0BC]">
+                              {rawScore.accuracy}% accuracy
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* ANSWER REVIEW TAB */}
+
+            {activeDetailTab === "Answer Review" && (
+              <div className="mt-5">
+                <SectionTitle
+                  title="Listening & Reading Answer Review"
+                  subtitle="Compare your submitted answers with the correct answers and explanations."
+                />
+
+                <AnswerReview
+                  review={reviewData}
+                  loading={reviewLoading}
+                  error={reviewError}
+                />
+              </div>
+            )}
+
+            {/* AI FEEDBACK TAB */}
+
+            {activeDetailTab === "AI Feedback" && (
+              <div className="mt-5 space-y-6">
+                <div>
+                  <SectionTitle
+                    title="Writing Evaluation"
+                    subtitle="Task responses, IELTS assessment criteria and AI feedback."
+                  />
+
+                  <FeedbackSection
+                    feedback={feedbackData}
+                    loading={feedbackLoading}
+                    error={feedbackError}
+                    section="Writing"
+                  />
+                </div>
+
+                <div className="border-t border-[#E7ECF6] pt-5 dark:border-[#49333D]">
+                  <SectionTitle
+                    title="Speaking Evaluation"
+                    subtitle="Speaking transcripts, assessment criteria and AI feedback."
+                  />
+
+                  <FeedbackSection
+                    feedback={feedbackData}
+                    loading={feedbackLoading}
+                    error={feedbackError}
+                    section="Speaking"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* STATUS TAB */}
+
+            {activeDetailTab === "Status" && (
+              <div className="mt-5">
+                <SectionTitle
+                  title="Evaluation Status"
+                  subtitle="Check the scoring and AI evaluation status of each IELTS module."
+                />
+
+                <EvaluationStatus
+                  status={statusData}
+                  loading={statusLoading}
+                  error={statusError}
+                />
+              </div>
+            )}
+
+            {/* MODAL FOOTER */}
+
+            <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-[#E7ECF6] pt-4 dark:border-[#49333D]">
+              <button
+                type="button"
+                onClick={closeDetails}
+                className="rounded-xl border border-[#E2E8F5] px-4 py-2.5 text-xs font-bold text-[#506995] transition hover:border-[#FF9BAF] dark:border-[#49333D] dark:text-[#C1B5C0]"
+              >
+                Close
+              </button>
+
+              {selectedTest.usageType === "FULL_MOCK" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeDetails();
+                    navigate("/mock-tests");
+                  }}
+                  className="flex items-center gap-2 rounded-xl bg-[#FF456C] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#E81745]"
+                >
+                  Go to mock tests <ArrowRight size={14} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

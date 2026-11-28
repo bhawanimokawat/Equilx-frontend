@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 
 import StudentLayout from "./StudentLayout";
-import studentService from "../../services/studentService";
+import studentService from "../../services/student/studentService";
 
 // ======================================================
 // CONSTANTS

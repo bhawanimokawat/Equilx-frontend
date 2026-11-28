@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 
 import StudentLayout from "./StudentLayout";
-import mockService from "../../services/mockService";
+import mockService from "../../services/student/mockService";
 
 // =====================================================
 // CONSTANTS
@@ -66,7 +66,8 @@ const categories = [
   "Recent Tests",
 ];
 
-const getData = (response) => response?.data ?? response ?? {};
+const getData = (response) =>
+  response?.data?.data ?? response?.data ?? response ?? {};
 
 const getTestTitle = (test) => {
   if (!test) return "IELTS Mock Test";
@@ -373,9 +374,19 @@ export default function MockTestsPage() {
 
   
 const continueTest = async () => {
-  if (!testDetails || starting) return;
+  console.log("[START 1] Button clicked");
+
+  if (!testDetails || starting) {
+    console.log("[START BLOCKED]", {
+      testDetails,
+      starting,
+    });
+    return;
+  }
 
   const versionId = testDetails.publishedVersion?.id;
+
+  console.log("[START 2] Version ID:", versionId);
 
   if (!versionId) {
     setStartError("Published test version is not available.");
@@ -386,29 +397,28 @@ const continueTest = async () => {
     setStarting(true);
     setStartError("");
 
-    // Start the real mock test using existing backend API
-    const response = await mockService.startTest(versionId);
+    console.log("[START 3] Calling startTest API");
+
+    const response = await mockService.startTest(versionId, {
+      usageType: "FULL_MOCK",
+    });
+
+    console.log("[START 4] API response:", response);
+
     const data = getData(response);
+    const attempt = data?.attempt ?? data;
 
-    // Support both direct and nested attempt responses
-    const attemptId = data?.attempt?.id ?? data?.id;
+    console.log("[START 5] Attempt:", attempt);
 
-    if (!attemptId) {
-      throw new Error(
-        "Mock test started, but Attempt ID was not returned."
-      );
+    if (!attempt?.id) {
+      throw new Error("Attempt ID was not returned.");
     }
 
-    // Preserve existing state and history functionality
-    setStartedAttempt(data);
-    fetchHistory();
-
-    // Open the separate IELTS Exam Page
     navigate(
-      `/student/mock-test/attempt/${encodeURIComponent(attemptId)}`,
+      `/student/mock-test/attempt/${encodeURIComponent(attempt.id)}`,
       {
-        replace: true,
         state: {
+          attemptId: attempt.id,
           testId: testDetails.id,
           testTitle: getTestTitle(testDetails),
           versionId,
@@ -416,10 +426,15 @@ const continueTest = async () => {
       }
     );
   } catch (err) {
+    console.error("[START ERROR]", err);
+
     setStartError(
-      err.message || "Unable to start mock test."
+      err.response?.data?.message ||
+      err.message ||
+      "Unable to start mock test."
     );
   } finally {
+    console.log("[START 6] Finally executed");
     setStarting(false);
   }
 };

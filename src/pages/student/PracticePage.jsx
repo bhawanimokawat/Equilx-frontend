@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 
 import StudentLayout from "./StudentLayout";
-import practiceService from "../../services/practiceService";
+import practiceService from "../../services/student/practiceService";
 
 // ------------------------------------------------------
 // SKILLS
@@ -652,60 +652,46 @@ export default function PracticePage() {
   // ----------------------------------------------------
 
   const continueToPractice = async () => {
-    if (!selectedPractice) return;
+  if (!selectedPractice || !selectedModuleId) return;
 
-    const details = testDetails || selectedPractice.test;
-    const version =
-      details?.publishedVersion ||
-      details?.test?.publishedVersion ||
-      selectedPractice.version;
+  const details = testDetails || selectedPractice.test;
 
-    const testVersionId = version?.id;
+  const version =
+    details?.publishedVersion ||
+    details?.test?.publishedVersion ||
+    selectedPractice.version;
 
-    if (!testVersionId) {
-      setModalError(
-        "Published test version ID is missing. Please check the test details returned by the API."
-      );
-      return;
+  if (!version?.id) {
+    setModalError("Published test version ID is missing.");
+    return;
+  }
+
+  try {
+    setStarting(true);
+    setModalError("");
+
+    const response = await practiceService.startAttempt(
+      version.id,
+      { moduleId: selectedModuleId }
+    );
+
+    const data = getPayload(response);
+    const attempt = data.attempt || data;
+    const attemptId = attempt?.id || attempt?.attemptId;
+
+    if (!attemptId) {
+      throw new Error("Attempt ID was not returned by the server.");
     }
 
-    if (!selectedModuleId) {
-      setModalError("Please select a practice module first.");
-      return;
-    }
+    closePractice();
 
-    try {
-      setStarting(true);
-      setModalError("");
-
-      const response = await practiceService.startAttempt(
-        testVersionId,
-        { moduleId: selectedModuleId }
-      );
-
-      const data = getPayload(response);
-      const attempt = data.attempt || data;
-
-      // Refresh recent practice history after starting.
-      loadHistory();
-
-      const attemptId = attempt?.id || attempt?.attemptId;
-
-      closePractice();
-
-      if (attemptId) {
-        navigate(`/practice/attempt/${attemptId}`);
-      } else {
-        setError(
-          "Practice attempt was created, but the attempt screen route needs to be connected."
-        );
-      }
-    } catch (err) {
-      setModalError(getErrorMessage(err));
-    } finally {
-      setStarting(false);
-    }
-  };
+    navigate(`/practice/attempt/${encodeURIComponent(attemptId)}`);
+  } catch (err) {
+    setModalError(getErrorMessage(err));
+  } finally {
+    setStarting(false);
+  }
+};
 
   // ----------------------------------------------------
   // CURRENT SKILL

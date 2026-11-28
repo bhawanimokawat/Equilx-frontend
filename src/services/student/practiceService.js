@@ -1,5 +1,5 @@
 
-import api from "../api/axiosInstance";
+import api from "../../api/axiosInstance";
 
 const unwrap = (response) => response.data;
 

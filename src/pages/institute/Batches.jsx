@@ -5,9 +5,11 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { Link, useNavigate } from "react-router-dom";
 
 import Sidebar from "./Sidebar.jsx";
 import Navbar from "./Navbar";
+
 
 import AuthContext from "../../context/AuthContext";
 import batchService from "../../services/insitute/batchService";
@@ -277,6 +279,7 @@ function CreateBatchModal({
 }
 
 export default function Batches() {
+  
   const { user } = useContext(AuthContext);
 
   // Find the active institute membership.
@@ -307,6 +310,7 @@ export default function Batches() {
   // Backend data.
   const [batches, setBatches] = useState([]);
   const [trainers, setTrainers] = useState([]);
+  const navigate = useNavigate();
 
   // API pagination information.
   const [pagination, setPagination] = useState({
@@ -685,11 +689,10 @@ export default function Batches() {
           {/* Success and error notices */}
           {notice && (
             <div
-              className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${
-                showNotice
-                  ? "border-emerald-100 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-400"
-                  : "border-rose-100 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-400"
-              }`}
+              className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${showNotice
+                ? "border-emerald-100 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-400"
+                : "border-rose-100 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-400"
+                }`}
             >
               <span>{notice}</span>
 
@@ -845,19 +848,21 @@ export default function Batches() {
                               <td className="px-3 py-4">
                                 <div className="flex items-center gap-3">
                                   <span
-                                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                                      avatarColors[
-                                        index % avatarColors.length
-                                      ]
-                                    }`}
+                                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${avatarColors[
+                                      index % avatarColors.length
+                                    ]
+                                      }`}
                                   >
                                     {getInitials(batch.name)}
                                   </span>
 
                                   <div>
-                                    <p className="whitespace-nowrap font-bold text-[#10265F] dark:text-slate-100">
+                                    <Link
+                                      to={`/institute/batches/${batch.id}`}
+                                      className="whitespace-nowrap font-bold text-[#10265F] transition hover:text-[#FF2454] dark:text-slate-100"
+                                    >
                                       {batch.name}
-                                    </p>
+                                    </Link>
 
                                     <p className="mt-1 text-[10px] text-slate-400 dark:text-[#91899B]">
                                       Batch ID: {batch.id.slice(0, 8)}
@@ -931,11 +936,8 @@ export default function Batches() {
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        setNotice(
-                                          `${batch.name} · ${batch._count?.members || 0} students · Trainer: ${trainerName}`
-                                        );
-                                        setNoticeType("success");
                                         setActiveMenu(null);
+                                        navigate(`/institute/batches/${batch.id}`);
                                       }}
                                       className="w-full rounded-lg px-3 py-2 text-left text-xs text-[#10265F] transition hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-[#302B36]"
                                     >
@@ -1147,14 +1149,13 @@ export default function Batches() {
                     <div
                       className="h-full rounded-full bg-emerald-400 transition-all"
                       style={{
-                        width: `${
-                          batches.length
-                            ? (batches.filter((batch) => batch.trainerId)
-                                .length /
-                                batches.length) *
-                              100
-                            : 0
-                        }%`,
+                        width: `${batches.length
+                          ? (batches.filter((batch) => batch.trainerId)
+                            .length /
+                            batches.length) *
+                          100
+                          : 0
+                          }%`,
                       }}
                     />
                   </div>

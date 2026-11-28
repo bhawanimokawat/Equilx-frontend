@@ -24,7 +24,7 @@ import {
   Clock,
 } from "lucide-react";
 
-import  AuthContext  from "../../context/AuthContext";
+import AuthContext from "../../context/AuthContext";
 import studentService from "../../services/insitute/studentService";
 import studentInvitationService from "../../services/insitute/studentInvitationService";
 
@@ -254,12 +254,12 @@ function FilterSelect({ value, onChange, options, label }) {
             {option === "All Status"
               ? option
               : option === "All Batches"
-              ? option
-              : option === "All Trainers"
-              ? option
-              : option.includes("_")
-              ? getMembershipStatusLabel(option)
-              : option}
+                ? option
+                : option === "All Trainers"
+                  ? option
+                  : option.includes("_")
+                    ? getMembershipStatusLabel(option)
+                    : option}
           </option>
         ))}
       </select>
@@ -275,9 +275,8 @@ function FilterSelect({ value, onChange, options, label }) {
 function StudentAvatar({ name, index }) {
   return (
     <span
-      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
-        avatarColors[index % avatarColors.length]
-      }`}
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold ${avatarColors[index % avatarColors.length]
+        }`}
     >
       {getInitials(name)}
     </span>
@@ -458,8 +457,8 @@ export default function Students() {
       const invitationResult = invitationResponse?.data;
 
       setStudents(
-        Array.isArray(membershipResult?.data)
-          ? membershipResult.data
+        Array.isArray(membershipResult)
+          ? membershipResult
           : []
       );
 
@@ -825,8 +824,8 @@ export default function Students() {
       invitation.status,
       invitation.approvalRequired ? "Yes" : "No",
       invitation.invitedBy?.profile?.name ||
-        invitation.invitedBy?.email ||
-        "",
+      invitation.invitedBy?.email ||
+      "",
       invitation.createdAt || "",
       invitation.expiresAt || "",
     ]);
@@ -1006,11 +1005,10 @@ export default function Students() {
                 setSelected([]);
                 setPage(1);
               }}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-                activeTab === "students"
-                  ? "bg-[#FF2454] text-white shadow-sm"
-                  : "border border-slate-200 bg-white text-[#506995] hover:bg-slate-50 dark:border-[#3B3441] dark:bg-[#211E27] dark:text-[#B0A5BD] dark:hover:bg-[#302A36]"
-              }`}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${activeTab === "students"
+                ? "bg-[#FF2454] text-white shadow-sm"
+                : "border border-slate-200 bg-white text-[#506995] hover:bg-slate-50 dark:border-[#3B3441] dark:bg-[#211E27] dark:text-[#B0A5BD] dark:hover:bg-[#302A36]"
+                }`}
             >
               <Users size={17} />
               Students
@@ -1026,11 +1024,10 @@ export default function Students() {
                 setSelected([]);
                 setInvitationPage(1);
               }}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-                activeTab === "invitations"
-                  ? "bg-[#FF2454] text-white shadow-sm"
-                  : "border border-slate-200 bg-white text-[#506995] hover:bg-slate-50 dark:border-[#3B3441] dark:bg-[#211E27] dark:text-[#B0A5BD] dark:hover:bg-[#302A36]"
-              }`}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${activeTab === "invitations"
+                ? "bg-[#FF2454] text-white shadow-sm"
+                : "border border-slate-200 bg-white text-[#506995] hover:bg-slate-50 dark:border-[#3B3441] dark:bg-[#211E27] dark:text-[#B0A5BD] dark:hover:bg-[#302A36]"
+                }`}
             >
               <Mail size={17} />
               Invitations
@@ -1056,11 +1053,10 @@ export default function Students() {
           {/* Search and Filters */}
           <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white p-4 shadow-sm transition-colors duration-300 dark:border-[#3B3441] dark:bg-[#211E27]">
             <div
-              className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
-                activeTab === "students"
-                  ? "xl:grid-cols-[minmax(220px,1.8fr)_minmax(160px,0.8fr)_auto]"
-                  : "xl:grid-cols-[minmax(220px,1.8fr)_minmax(180px,0.8fr)_auto]"
-              }`}
+              className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${activeTab === "students"
+                ? "xl:grid-cols-[minmax(220px,1.8fr)_minmax(160px,0.8fr)_auto]"
+                : "xl:grid-cols-[minmax(220px,1.8fr)_minmax(180px,0.8fr)_auto]"
+                }`}
             >
               <div className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 focus-within:border-pink-300 dark:border-[#3B3441] dark:bg-[#19171E] dark:focus-within:border-[#FF2454]">
                 <Search
@@ -1407,11 +1403,10 @@ export default function Students() {
                           key={number}
                           type="button"
                           onClick={() => setPage(number)}
-                          className={`h-9 min-w-9 rounded-lg border px-2 text-xs font-semibold ${
-                            currentPage === number
-                              ? "border-[#FF2454] bg-[#FF2454] text-white"
-                              : "border-slate-200 text-[#506995] hover:bg-slate-50 dark:border-[#3B3441] dark:text-[#B0A5BD] dark:hover:bg-[#302A36]"
-                          }`}
+                          className={`h-9 min-w-9 rounded-lg border px-2 text-xs font-semibold ${currentPage === number
+                            ? "border-[#FF2454] bg-[#FF2454] text-white"
+                            : "border-slate-200 text-[#506995] hover:bg-slate-50 dark:border-[#3B3441] dark:text-[#B0A5BD] dark:hover:bg-[#302A36]"
+                            }`}
                         >
                           {number}
                         </button>
@@ -1424,11 +1419,10 @@ export default function Students() {
                         <button
                           type="button"
                           onClick={() => setPage(totalPages)}
-                          className={`h-9 min-w-9 rounded-lg border px-2 text-xs ${
-                            currentPage === totalPages
-                              ? "border-[#FF2454] bg-[#FF2454] text-white"
-                              : "border-slate-200 text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]"
-                          }`}
+                          className={`h-9 min-w-9 rounded-lg border px-2 text-xs ${currentPage === totalPages
+                            ? "border-[#FF2454] bg-[#FF2454] text-white"
+                            : "border-slate-200 text-[#506995] dark:border-[#3B3441] dark:text-[#B0A5BD]"
+                            }`}
                         >
                           {totalPages}
                         </button>
@@ -1525,11 +1519,10 @@ export default function Students() {
 
                             <td className="px-3 py-3">
                               <span
-                                className={`rounded-full px-3 py-1.5 text-[10px] font-semibold ${
-                                  invitation.approvalRequired
-                                    ? "bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400"
-                                    : "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400"
-                                }`}
+                                className={`rounded-full px-3 py-1.5 text-[10px] font-semibold ${invitation.approvalRequired
+                                  ? "bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400"
+                                  : "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400"
+                                  }`}
                               >
                                 {invitation.approvalRequired
                                   ? "Required"
@@ -1554,26 +1547,26 @@ export default function Students() {
                                 {["PENDING", "EXPIRED"].includes(
                                   invitation.status
                                 ) && (
-                                  <button
-                                    type="button"
-                                    disabled={isUpdating}
-                                    onClick={() =>
-                                      handleInvitationAction(
-                                        invitation,
-                                        "resend"
-                                      )
-                                    }
-                                    title="Resend invitation"
-                                    className="rounded-lg border border-blue-100 p-2 text-blue-600 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-500/20 dark:text-blue-400 dark:hover:bg-blue-500/10"
-                                  >
-                                    <RefreshCw
-                                      size={15}
-                                      className={
-                                        isUpdating ? "animate-spin" : ""
+                                    <button
+                                      type="button"
+                                      disabled={isUpdating}
+                                      onClick={() =>
+                                        handleInvitationAction(
+                                          invitation,
+                                          "resend"
+                                        )
                                       }
-                                    />
-                                  </button>
-                                )}
+                                      title="Resend invitation"
+                                      className="rounded-lg border border-blue-100 p-2 text-blue-600 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-500/20 dark:text-blue-400 dark:hover:bg-blue-500/10"
+                                    >
+                                      <RefreshCw
+                                        size={15}
+                                        className={
+                                          isUpdating ? "animate-spin" : ""
+                                        }
+                                      />
+                                    </button>
+                                  )}
 
                                 {invitation.status === "PENDING" && (
                                   <button
@@ -1594,38 +1587,38 @@ export default function Students() {
 
                                 {invitation.status ===
                                   "ACCEPTED_PENDING_APPROVAL" && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      disabled={isUpdating}
-                                      onClick={() =>
-                                        handleInvitationAction(
-                                          invitation,
-                                          "approve"
-                                        )
-                                      }
-                                      title="Approve student"
-                                      className="rounded-lg border border-emerald-100 p-2 text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-500/20 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
-                                    >
-                                      <Check size={15} />
-                                    </button>
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={isUpdating}
+                                        onClick={() =>
+                                          handleInvitationAction(
+                                            invitation,
+                                            "approve"
+                                          )
+                                        }
+                                        title="Approve student"
+                                        className="rounded-lg border border-emerald-100 p-2 text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-500/20 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+                                      >
+                                        <Check size={15} />
+                                      </button>
 
-                                    <button
-                                      type="button"
-                                      disabled={isUpdating}
-                                      onClick={() =>
-                                        handleInvitationAction(
-                                          invitation,
-                                          "reject"
-                                        )
-                                      }
-                                      title="Reject student"
-                                      className="rounded-lg border border-rose-100 p-2 text-rose-600 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-500/20 dark:text-rose-400 dark:hover:bg-rose-500/10"
-                                    >
-                                      <X size={15} />
-                                    </button>
-                                  </>
-                                )}
+                                      <button
+                                        type="button"
+                                        disabled={isUpdating}
+                                        onClick={() =>
+                                          handleInvitationAction(
+                                            invitation,
+                                            "reject"
+                                          )
+                                        }
+                                        title="Reject student"
+                                        className="rounded-lg border border-rose-100 p-2 text-rose-600 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-500/20 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                                      >
+                                        <X size={15} />
+                                      </button>
+                                    </>
+                                  )}
 
                                 {isUpdating && (
                                   <RefreshCw
@@ -1708,11 +1701,10 @@ export default function Students() {
                           key={number}
                           type="button"
                           onClick={() => setInvitationPage(number)}
-                          className={`h-9 min-w-9 rounded-lg border px-2 text-xs font-semibold ${
-                            currentInvitationPage === number
-                              ? "border-[#FF2454] bg-[#FF2454] text-white"
-                              : "border-slate-200 text-[#506995] hover:bg-slate-50 dark:border-[#3B3441] dark:text-[#B0A5BD] dark:hover:bg-[#302A36]"
-                          }`}
+                          className={`h-9 min-w-9 rounded-lg border px-2 text-xs font-semibold ${currentInvitationPage === number
+                            ? "border-[#FF2454] bg-[#FF2454] text-white"
+                            : "border-slate-200 text-[#506995] hover:bg-slate-50 dark:border-[#3B3441] dark:text-[#B0A5BD] dark:hover:bg-[#302A36]"
+                            }`}
                         >
                           {number}
                         </button>
