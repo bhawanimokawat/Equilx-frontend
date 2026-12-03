@@ -1,5 +1,5 @@
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
   Upload,
   Music,
@@ -52,6 +52,7 @@ export default function PartAudioManager({ part }) {
 
   const [audioUrl, setAudioUrl] = useState("");
   const [audioFile, setAudioFile] = useState(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -59,13 +60,17 @@ export default function PartAudioManager({ part }) {
   const [success, setSuccess] = useState("");
 
   const loadAudio = useCallback(async () => {
-    if (!partId) return;
+    if (!partId) {
+      setHasLoaded(true);
+      return;
+    }
 
     setLoading(true);
     setError("");
 
     try {
       const response = await cmsService.getPartAudio(partId);
+
       const blob =
         response?.data instanceof Blob
           ? response.data
@@ -74,7 +79,11 @@ export default function PartAudioManager({ part }) {
             : null;
 
       if (!blob || blob.size === 0) {
-        setAudioUrl("");
+        setAudioUrl((previous) => {
+          if (previous) URL.revokeObjectURL(previous);
+          return "";
+        });
+
         return;
       }
 
@@ -92,19 +101,9 @@ export default function PartAudioManager({ part }) {
       }
     } finally {
       setLoading(false);
+      setHasLoaded(true);
     }
   }, [partId]);
-
-  useEffect(() => {
-    loadAudio();
-
-    return () => {
-      setAudioUrl((previous) => {
-        if (previous) URL.revokeObjectURL(previous);
-        return "";
-      });
-    };
-  }, [loadAudio]);
 
   const handleFileChange = (event) => {
     const file = event.target.files?.[0];
@@ -209,13 +208,14 @@ export default function PartAudioManager({ part }) {
           type="button"
           onClick={loadAudio}
           disabled={loading}
-          className="rounded-lg border border-[#DCE3F1] p-2 text-[#52658C] hover:bg-[#F5F7FF] disabled:opacity-50 dark:border-[#3B3441] dark:text-[#D8D0E2] dark:hover:bg-[#302B36]"
-          title="Refresh audio"
+          className="rounded-lg border border-[#DCE3F1] px-3 py-2 text-xs font-bold text-[#52658C] hover:bg-[#F5F7FF] disabled:opacity-50 dark:border-[#3B3441] dark:text-[#D8D0E2] dark:hover:bg-[#302B36]"
         >
-          <RefreshCw
-            size={15}
-            className={loading ? "animate-spin" : ""}
-          />
+          {loading ? (
+            <Loader2 size={15} className="animate-spin" />
+          ) : (
+            <RefreshCw size={15} />
+          )}
+          {hasLoaded ? "Refresh Audio" : "Load Audio"}
         </button>
       </div>
 
@@ -233,7 +233,14 @@ export default function PartAudioManager({ part }) {
         </div>
       )}
 
-      {loading ? (
+      {!hasLoaded && !loading ? (
+        <div className="mt-4 rounded-xl border border-dashed border-[#DCE3F1] p-5 text-center dark:border-[#3B3441]">
+          <Music size={25} className="mx-auto mb-2 text-[#8A9ABB]" />
+          <p className="text-xs text-[#7183A7] dark:text-[#B0A5BD]">
+            Click "Load Audio" to check the uploaded recording.
+          </p>
+        </div>
+      ) : loading ? (
         <div className="flex items-center gap-2 py-5 text-xs text-[#7183A7]">
           <Loader2 size={16} className="animate-spin" />
           Loading audio...

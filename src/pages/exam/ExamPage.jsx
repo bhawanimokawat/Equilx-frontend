@@ -1,4 +1,3 @@
-
 import React, {
     useCallback,
     useEffect,
@@ -8,8 +7,11 @@ import React, {
 } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
+    AlertCircle,
     ArrowLeft,
+    ArrowLeftRight,
     ArrowRight,
+    BookOpen,
     Check,
     CheckCircle2,
     ChevronLeft,
@@ -18,24 +20,27 @@ import {
     FileText,
     Flag,
     Headphones,
+    ListChecks,
+    LogOut,
     Maximize2,
     Menu,
     Mic,
-    MoreHorizontal,
-    Pause,
-    Play,
-    Send,
-    Volume2,
-    X,
-    BookOpen,
     PenLine,
-    Calculator,
+    Send,
     Square,
     Upload,
-    AlertCircle,
+    Volume2,
+    X,
 } from "lucide-react";
 
 import attemptService from "../../services/student/attemptService";
+
+// ------------------------------------------------------------------
+// CONFIG
+// ------------------------------------------------------------------
+
+const BRAND = "#EB455F";
+const BRAND_HOVER = "#D63A53";
 
 const sections = [
     { id: "LISTENING", label: "Listening", icon: Headphones },
@@ -44,13 +49,42 @@ const sections = [
     { id: "SPEAKING", label: "Speaking", icon: Mic },
 ];
 
+const TEXT_SCALES = [0.85, 1, 1.15, 1.3, 1.5];
+
+const CHOICE_TYPES = [
+    "MULTIPLE_CHOICE",
+    "TRUE_FALSE_NOT_GIVEN",
+    "YES_NO_NOT_GIVEN",
+    "MATCHING_HEADINGS",
+];
+
+const COMPLETION_TYPES = [
+    "SENTENCE_COMPLETION",
+    "SUMMARY_COMPLETION",
+    "NOTE_COMPLETION",
+    "FORM_COMPLETION",
+    "TABLE_COMPLETION",
+    "FLOW_CHART_COMPLETION",
+    "GAP_FILL",
+    "SHORT_ANSWER",
+];
+
+const WRITING_TYPES = ["ESSAY", "LETTER", "REPORT"];
+
 const cardClass =
     "rounded-2xl border border-[var(--border-color)] bg-[var(--card-bg)]";
 
 const mutedText = "text-[var(--text-muted)]";
 
 const buttonBase =
-    "inline-flex items-center justify-center gap-2 rounded-xl transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EB455F] disabled:cursor-not-allowed disabled:opacity-50";
+    "inline-flex items-center justify-center gap-2 transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EB455F] disabled:cursor-not-allowed disabled:opacity-50";
+
+const inputClass =
+    "h-10 rounded border border-[#9CA3AF] bg-[var(--input-bg)] px-3 outline-none focus:border-[#EB455F] focus:ring-1 focus:ring-[#EB455F] disabled:opacity-60";
+
+// ------------------------------------------------------------------
+// HELPERS
+// ------------------------------------------------------------------
 
 function getQuestionText(content = {}) {
     if (typeof content === "string") return content;
@@ -170,12 +204,21 @@ function getSectionFromQuestion(question) {
     return question?.testPart?.testModule?.section || "LISTENING";
 }
 
+function getPartKey(question) {
+    const partId =
+        question?.testPart?.id ?? question?.testPartId ?? "main";
+
+    return `${getSectionFromQuestion(question)}::${partId}`;
+}
+
+
 function getQuestionPartNumber(question) {
     const part = question?.testPart;
 
     const number = Number(
         part?.partNumber ??
         part?.partIndex ??
+        part?.position ??
         part?.order
     );
 
@@ -184,10 +227,25 @@ function getQuestionPartNumber(question) {
         : null;
 }
 
-function getInitialAnswer(value) {
-    if (value === null || value === undefined) return "";
-    return value;
+function getQuestionNumber(question, index = 0) {
+    const number = Number(question?.questionNumber);
+
+    return Number.isInteger(number) && number > 0
+        ? number
+        : index + 1;
 }
+function getWritingTaskNumber(questionType) {
+    if (["REPORT", "LETTER"].includes(questionType)) {
+        return 1;
+    }
+
+    if (questionType === "ESSAY") {
+        return 2;
+    }
+
+    return null;
+}
+
 
 function isAnswered(answer) {
     if (Array.isArray(answer)) return answer.length > 0;
@@ -224,6 +282,38 @@ function getErrorMessage(error, fallback) {
     );
 }
 
+function countWords(value) {
+    if (typeof value !== "string") return 0;
+    const trimmed = value.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
+const BLANK_PATTERN = /_{2,}|\[\s*\]|\[blank\]/i;
+
+// Splits "... spend so much ____ collecting fuel" around the gap.
+function splitAtBlank(text) {
+    if (typeof text !== "string") return null;
+
+    const match = text.match(BLANK_PATTERN);
+    if (!match) return null;
+
+    return [
+        text.slice(0, match.index),
+        text.slice(match.index + match[0].length),
+    ];
+}
+
+const SUMMARY_TEXT = {
+    LISTENING: "Listen and answer questions",
+    READING: "Read the text and answer questions",
+    WRITING: "Complete the writing task",
+    SPEAKING: "Record your spoken response",
+};
+
+// ------------------------------------------------------------------
+// PAGE
+// ------------------------------------------------------------------
+
 export default function ExamPage() {
     const { attemptId } = useParams();
     const location = useLocation();
@@ -235,17 +325,21 @@ export default function ExamPage() {
     const [questions, setQuestions] = useState([]);
     const [answers, setAnswers] = useState({});
 
-    const [activeSection, setActiveSection] = useState("LISTENING");
+    const [activePartKey, setActivePartKey] = useState("");
     const [currentQuestion, setCurrentQuestion] = useState(0);
+    const [scrollTarget, setScrollTarget] = useState("");
+
 
     const [flagged, setFlagged] = useState([]);
-    const [activeTool, setActiveTool] = useState("QUESTIONS");
-    const [notes, setNotes] = useState("");
-    const [calculatorValue, setCalculatorValue] = useState("");
 
     const [showSubmitModal, setShowSubmitModal] = useState(false);
-    const [showMobilePalette, setShowMobilePalette] = useState(false);
-    const [showInstructions, setShowInstructions] = useState(false);
+    const [showPalette, setShowPalette] = useState(false);
+    const [showMenu, setShowMenu] = useState(false);
+
+    // Layout controls
+    const [textStep, setTextStep] = useState(1);
+    const [split, setSplit] = useState(50);
+    const [dragging, setDragging] = useState(false);
 
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState("");
@@ -265,6 +359,16 @@ export default function ExamPage() {
     const [recordingError, setRecordingError] = useState("");
     const [recordingSeconds, setRecordingSeconds] = useState(0);
     const [transcriptionJob, setTranscriptionJob] = useState(null);
+    const [recordingBlob, setRecordingBlob] = useState(null);
+    const [recordingAudioUrl, setRecordingAudioUrl] = useState("");
+
+
+    // audio 
+    const [listeningAudioUrl, setListeningAudioUrl] = useState("");
+    const [audioLoading, setAudioLoading] = useState(false);
+    const [audioError, setAudioError] = useState("");
+
+
 
     const mediaRecorderRef = useRef(null);
     const mediaStreamRef = useRef(null);
@@ -284,22 +388,111 @@ export default function ExamPage() {
     const autoSubmitStartedRef = useRef(false);
     const mountedRef = useRef(true);
 
-    const currentData = questions[currentQuestion] || null;
+    const splitContainerRef = useRef(null);
+    const leftScrollRef = useRef(null);
+    const rightScrollRef = useRef(null);
+    const writingSubmittedTasksRef = useRef(new Set());
+
+    // aduio 
+    const audioRef = useRef(null);
 
     const totalQuestions = questions.length;
+    const fontScale = TEXT_SCALES[textStep];
 
-    const sectionQuestions = useMemo(
-        () =>
-            questions.filter(
-                (question) =>
-                    getSectionFromQuestion(question) === activeSection
-            ),
-        [questions, activeSection]
+    // ----------------------------------------------------------------
+    // Derived structure: parts -> question groups
+    // ----------------------------------------------------------------
+
+    const allParts = useMemo(() => {
+        const map = new Map();
+
+        questions.forEach((question, index) => {
+            const key = getPartKey(question);
+
+            if (!map.has(key)) {
+                map.set(key, {
+                    key,
+                    section: getSectionFromQuestion(question),
+                    part: question.testPart || null,
+                    items: [],
+                });
+            }
+
+            map.get(key).items.push({ question, index });
+        });
+
+        const counters = {};
+
+        return Array.from(map.values()).map((part) => {
+            counters[part.section] = (counters[part.section] || 0) + 1;
+
+            const passage = part.items
+                .map((item) => item.question.questionGroup?.passage)
+                .find(Boolean);
+
+            return { ...part, number: counters[part.section], passage };
+        });
+    }, [questions]);
+
+    const activePart =
+        allParts.find((part) => part.key === activePartKey) ||
+        allParts[0] ||
+        null;
+
+    const activeSection = activePart?.section || "LISTENING";
+    const activePartIndex = activePart
+        ? allParts.findIndex((part) => part.key === activePart.key)
+        : 0;
+
+    const sectionParts = allParts.filter(
+        (part) => part.section === activeSection
     );
 
-    const sectionInfo = sections.find(
-        (section) => section.id === activeSection
+    const sectionsPresent = sections.filter((section) =>
+        allParts.some((part) => part.section === section.id)
     );
+
+    const blocks = useMemo(() => {
+        if (!activePart) return [];
+
+        const result = [];
+
+        activePart.items.forEach((item) => {
+            const group = item.question.questionGroup || null;
+            const groupKey =
+                group?.id ?? item.question.questionGroupId ?? "default";
+
+            const last = result[result.length - 1];
+
+            if (last && last.key === groupKey) {
+                last.items.push(item);
+            } else {
+                result.push({ key: groupKey, group, items: [item] });
+            }
+        });
+
+        return result;
+    }, [activePart]);
+
+    const hasPassage = Boolean(activePart?.passage);
+
+    const currentPart = activePart?.part || null;
+    const currentPartNumber = getQuestionPartNumber(
+        activePart?.items?.[0]?.question
+    );
+
+    const isListening = activeSection === "LISTENING";
+    const isSpeaking = activeSection === "SPEAKING";
+
+    const firstItem = activePart?.items?.[0];
+    const lastItem = activePart?.items?.[activePart.items.length - 1];
+
+    const rangeFrom = firstItem
+        ? getQuestionNumber(firstItem.question, firstItem.index)
+        : "";
+    const rangeTo = lastItem
+        ? getQuestionNumber(lastItem.question, lastItem.index)
+        : "";
 
     const answeredCount = useMemo(
         () =>
@@ -316,16 +509,9 @@ export default function ExamPage() {
             ? Math.round((answeredCount / totalQuestions) * 100)
             : 0;
 
-    const currentPart = currentData?.testPart;
-
     const title =
         attempt?.testVersion?.test?.title ||
         (isPractice ? "IELTS Practice Test" : "IELTS Mock Test");
-
-    const isListening = activeSection === "LISTENING";
-    const isSpeaking = activeSection === "SPEAKING";
-
-    const currentPartNumber = getQuestionPartNumber(currentData);
 
     const stopMediaStream = useCallback(() => {
         if (mediaStreamRef.current) {
@@ -336,6 +522,10 @@ export default function ExamPage() {
             mediaStreamRef.current = null;
         }
     }, []);
+
+    // ----------------------------------------------------------------
+    // Load exam
+    // ----------------------------------------------------------------
 
     const loadExam = useCallback(async () => {
         if (!attemptId) {
@@ -402,9 +592,7 @@ export default function ExamPage() {
 
             if (loadedQuestions.length > 0) {
                 setCurrentQuestion(0);
-                setActiveSection(
-                    getSectionFromQuestion(loadedQuestions[0])
-                );
+                setActivePartKey(getPartKey(loadedQuestions[0]));
             }
 
             autoSubmitStartedRef.current = false;
@@ -454,6 +642,72 @@ export default function ExamPage() {
             stopMediaStream();
         };
     }, [loadExam, stopMediaStream]);
+
+
+
+    // audio play hook
+    useEffect(() => {
+        const partId = currentPart?.id;
+
+        if (!isListening || !attemptId || !partId) {
+            setListeningAudioUrl("");
+            setAudioError("");
+            setAudioLoading(false);
+            return;
+        }
+
+        let cancelled = false;
+        let objectUrl = "";
+
+        const controller = new AbortController();
+
+        const loadAudio = async () => {
+            setAudioLoading(true);
+            setAudioError("");
+            setListeningAudioUrl("");
+
+            try {
+                const response = await attemptService.getListeningAudio(
+                    attemptId,
+                    partId,
+                    { signal: controller.signal }
+                );
+
+                const audioBlob = response.data;
+
+                objectUrl = URL.createObjectURL(audioBlob);
+
+                if (!cancelled) {
+                    setListeningAudioUrl(objectUrl);
+                }
+            } catch (error) {
+                if (!cancelled && error.name !== "CanceledError") {
+                    setAudioError(
+                        "Unable to load listening audio. Please try again."
+                    );
+                }
+            } finally {
+                if (!cancelled) {
+                    setAudioLoading(false);
+                }
+            }
+        };
+
+        loadAudio();
+
+        return () => {
+            cancelled = true;
+            controller.abort();
+
+            if (objectUrl) {
+                URL.revokeObjectURL(objectUrl);
+            }
+        };
+    }, [isListening, attemptId, currentPart?.id]);
+
+    // ----------------------------------------------------------------
+    // Saving answers
+    // ----------------------------------------------------------------
 
     const saveAnswer = useCallback(
         async (questionId, value) => {
@@ -563,45 +817,73 @@ export default function ExamPage() {
         }
     }, [saveAnswer]);
 
+    // ----------------------------------------------------------------
+    // Navigation
+    // ----------------------------------------------------------------
+
     const goToQuestion = useCallback(
         (index) => {
-            if (index < 0 || index >= totalQuestions) return;
+            const question = questions[index];
+            if (!question) return;
 
             setCurrentQuestion(index);
-            setActiveSection(getSectionFromQuestion(questions[index]));
-            setShowMobilePalette(false);
-        },
-        [questions, totalQuestions]
-    );
-
-    const changeSection = useCallback(
-        (section) => {
-            const firstQuestionIndex = questions.findIndex(
-                (question) =>
-                    getSectionFromQuestion(question) === section
-            );
-
-            if (firstQuestionIndex === -1) return;
-
-            setActiveSection(section);
-            setCurrentQuestion(firstQuestionIndex);
+            setActivePartKey(getPartKey(question));
+            setShowPalette(false);
+            setScrollTarget(question.id);
         },
         [questions]
     );
 
-    const nextQuestion = () => {
-        goToQuestion(
-            Math.min(currentQuestion + 1, totalQuestions - 1)
-        );
+    const goToPart = useCallback(
+        (key) => {
+            const part = allParts.find((item) => item.key === key);
+            if (!part) return;
+
+            setActivePartKey(key);
+            setCurrentQuestion(part.items[0].index);
+            setShowMenu(false);
+        },
+        [allParts]
+    );
+
+    const changeSection = useCallback(
+        (section) => {
+            const part = allParts.find((item) => item.section === section);
+            if (part) goToPart(part.key);
+        },
+        [allParts, goToPart]
+    );
+
+    const previousPart = () => {
+        if (activePartIndex > 0) goToPart(allParts[activePartIndex - 1].key);
     };
 
-    const previousQuestion = () => {
-        goToQuestion(Math.max(currentQuestion - 1, 0));
+    const nextPart = () => {
+        if (activePartIndex < allParts.length - 1) {
+            goToPart(allParts[activePartIndex + 1].key);
+        }
     };
 
-    const toggleFlag = () => {
-        const questionId = currentData?.id;
+    // Reset scroll positions when the part changes.
+    useEffect(() => {
+        if (leftScrollRef.current) leftScrollRef.current.scrollTop = 0;
+        if (rightScrollRef.current) rightScrollRef.current.scrollTop = 0;
+    }, [activePartKey]);
 
+    // Scroll to a question picked from the palette.
+    useEffect(() => {
+        if (!scrollTarget) return;
+
+        const element = document.getElementById(`q-${scrollTarget}`);
+
+        if (element) {
+            element.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+
+        setScrollTarget("");
+    }, [scrollTarget, activePartKey]);
+
+    const toggleFlag = (questionId) => {
         if (!questionId) return;
 
         setFlagged((previous) =>
@@ -625,6 +907,41 @@ export default function ExamPage() {
             : "unanswered";
     };
 
+    // ----------------------------------------------------------------
+    // Resizable divider
+    // ----------------------------------------------------------------
+
+    useEffect(() => {
+        if (!dragging) return undefined;
+
+        const onMove = (event) => {
+            const rect = splitContainerRef.current?.getBoundingClientRect();
+            if (!rect || rect.width === 0) return;
+
+            const percent = ((event.clientX - rect.left) / rect.width) * 100;
+            setSplit(Math.min(75, Math.max(25, percent)));
+        };
+
+        const onUp = () => setDragging(false);
+
+        const previousSelect = document.body.style.userSelect;
+        document.body.style.userSelect = "none";
+
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+
+        return () => {
+            document.body.style.userSelect = previousSelect;
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+        };
+    }, [dragging]);
+
+    // ----------------------------------------------------------------
+    // Submit
+    // ----------------------------------------------------------------
+
+
     const handleSubmit = useCallback(
         async (automatic = false) => {
             if (
@@ -640,9 +957,67 @@ export default function ExamPage() {
                 setSubmitting(true);
                 setSaveError("");
 
-                // Ensure every changed answer is saved first.
+                // 1. Save all pending answers first.
                 await flushPendingAnswers();
 
+                // 2. Collect Writing questions by IELTS task number.
+                const writingQuestions = questions.filter(
+                    (question) =>
+                        getSectionFromQuestion(question) === "WRITING" &&
+                        getWritingTaskNumber(question.questionType)
+                );
+
+                const writingTasks = new Map();
+
+                writingQuestions.forEach((question) => {
+                    const taskNumber = getWritingTaskNumber(
+                        question.questionType
+                    );
+
+                    if (!writingTasks.has(taskNumber)) {
+                        writingTasks.set(taskNumber, []);
+                    }
+
+                    writingTasks.get(taskNumber).push(question);
+                });
+
+                // 3. Submit each non-empty Writing task.
+                for (const [taskNumber, taskQuestions] of writingTasks) {
+                    if (writingSubmittedTasksRef.current.has(taskNumber)) {
+                        continue;
+                    }
+
+                    if (taskQuestions.length > 1) {
+                        throw new Error(
+                            `Multiple questions found for Writing Task ${taskNumber}. Please contact support.`
+                        );
+                    }
+
+                    const question = taskQuestions[0];
+                    const responseText = String(
+                        answers[question.id] ?? ""
+                    ).trim();
+
+                    // Empty tasks are not submitted.
+                    if (!responseText) continue;
+
+                    const writingResponse =
+                        await attemptService.submitWriting(attemptId, {
+                            taskNumber,
+                            responseText,
+                        });
+
+                    if (!writingResponse?.success) {
+                        throw new Error(
+                            writingResponse?.message ||
+                            `Unable to submit Writing Task ${taskNumber}.`
+                        );
+                    }
+
+                    writingSubmittedTasksRef.current.add(taskNumber);
+                }
+
+                // 4. Submit the final attempt.
                 const response =
                     await attemptService.submitAttempt(attemptId);
 
@@ -681,56 +1056,18 @@ export default function ExamPage() {
         },
         [
             attemptId,
+            answers,
+            questions,
             flushPendingAnswers,
             navigate,
             stopMediaStream,
         ]
     );
 
-    // Deadline-based timer avoids interval drift.
-    useEffect(() => {
-        if (
-            !attempt?.deadlineAt ||
-            submitted ||
-            loading
-        ) {
-            return;
-        }
 
-        const deadline = new Date(attempt.deadlineAt).getTime();
-
-        const updateTimer = () => {
-            const remaining = Math.max(
-                0,
-                Math.floor((deadline - Date.now()) / 1000)
-            );
-
-            setTimeRemaining(remaining);
-
-            if (
-                remaining <= 0 &&
-                !autoSubmitStartedRef.current
-            ) {
-                autoSubmitStartedRef.current = true;
-                handleSubmit(true);
-            }
-        };
-
-        updateTimer();
-
-        const interval = window.setInterval(updateTimer, 1000);
-
-        return () => window.clearInterval(interval);
-    }, [
-        attempt?.deadlineAt,
-        submitted,
-        loading,
-        handleSubmit,
-    ]);
-
-    // ------------------------------------------------------------------
+    // ----------------------------------------------------------------
     // Speaking recording workflow
-    // ------------------------------------------------------------------
+    // ----------------------------------------------------------------
 
     const uploadSpeakingBlob = useCallback(
         async (blob, durationSeconds, submissionId) => {
@@ -775,6 +1112,7 @@ export default function ExamPage() {
             setRecordingCompleted(true);
             setRecordingUploading(false);
             setRecordingError("");
+            setRecordingBlob(null);
         },
         []
     );
@@ -916,6 +1254,8 @@ export default function ExamPage() {
                     }
                 );
 
+                setRecordingBlob(blob);
+
                 recordingChunksRef.current = [];
 
                 stopMediaStream();
@@ -966,6 +1306,21 @@ export default function ExamPage() {
         uploadSpeakingBlob,
     ]);
 
+    useEffect(() => {
+        if (!recordingBlob) {
+            setRecordingAudioUrl("");
+            return;
+        }
+
+        const audioUrl = URL.createObjectURL(recordingBlob);
+
+        setRecordingAudioUrl(audioUrl);
+
+        return () => {
+            URL.revokeObjectURL(audioUrl);
+        };
+    }, [recordingBlob]);
+
     const stopSpeakingRecording = useCallback(() => {
         const recorder = mediaRecorderRef.current;
 
@@ -999,6 +1354,18 @@ export default function ExamPage() {
 
         return () => window.clearInterval(interval);
     }, [recordingActive]);
+
+    // Each speaking part has its own recording; reset the panel on part change.
+    useEffect(() => {
+        if (recordingActive || recordingUploading) return;
+
+        setRecordingCompleted(false);
+        setTranscriptionJob(null);
+        setRecordingBlob(null);
+        setRecordingSeconds(0);
+        setRecordingError("");
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activePartKey]);
 
     const completeSpeakingSubmission = useCallback(async () => {
         const submissionId =
@@ -1042,31 +1409,17 @@ export default function ExamPage() {
         recordingUploading,
     ]);
 
-    // ------------------------------------------------------------------
+    // ----------------------------------------------------------------
     // Question rendering
-    // ------------------------------------------------------------------
+    // ----------------------------------------------------------------
 
-    const content = currentData?.content || {};
-    const questionType = currentData?.questionType || "";
-    const options = getQuestionOptions(content);
-    const questionText = getQuestionText(content);
-    const instruction = getQuestionInstruction(content);
+    const renderInput = (question, inline = false) => {
+        const content = question.content || {};
+        const questionType = question.questionType || "";
+        const options = getQuestionOptions(content);
+        const currentAnswer = answers[question.id] ?? "";
 
-    const currentAnswer = currentData
-        ? answers[currentData.id] ?? ""
-        : "";
-
-    const renderAnswerInput = () => {
-        if (!currentData) return null;
-
-        if (
-            [
-                "MULTIPLE_CHOICE",
-                "TRUE_FALSE_NOT_GIVEN",
-                "YES_NO_NOT_GIVEN",
-                "MATCHING_HEADINGS",
-            ].includes(questionType)
-        ) {
+        if (CHOICE_TYPES.includes(questionType)) {
             const choices =
                 options.length > 0
                     ? options
@@ -1083,54 +1436,49 @@ export default function ExamPage() {
                             : [];
 
             return (
-                <div className="space-y-3">
+                <div role="radiogroup" className="space-y-1">
                     {choices.length === 0 && (
-                        <p className={`text-xs ${mutedText}`}>
+                        <p className={`text-sm ${mutedText}`}>
                             No answer options were provided for this question.
                         </p>
                     )}
 
                     {choices.map((option, index) => {
-                        const selected =
-                            currentAnswer === option.value;
+                        const selected = currentAnswer === option.value;
 
                         return (
                             <button
                                 key={`${option.value}-${index}`}
                                 type="button"
+                                role="radio"
+                                aria-checked={selected}
                                 disabled={submitted}
                                 onClick={() =>
-                                    selectAnswer(
-                                        currentData.id,
-                                        option.value
-                                    )
+                                    selectAnswer(question.id, option.value)
                                 }
-                                className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition sm:p-4 ${
-                                    selected
-                                        ? "border-[#EB455F] bg-[#FFF5F6] ring-1 ring-[#EB455F] dark:bg-[#402a32]"
-                                        : "border-[var(--border-color)] hover:border-[#F2A1B0] hover:bg-[var(--surface-bg)]"
-                                }`}
+                                className="flex w-full items-center gap-3 rounded-lg py-2 text-left transition hover:bg-[var(--surface-bg)] disabled:cursor-not-allowed"
                             >
-                                <span
-                                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-xs font-bold ${
-                                        selected
-                                            ? "border-[#EB455F] bg-[#EB455F] text-white"
-                                            : "border-[var(--border-color)]"
-                                    }`}
-                                >
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-bg)] text-[0.9em] font-bold">
                                     {String.fromCharCode(65 + index)}
                                 </span>
 
-                                <span className="flex-1 text-sm font-medium">
-                                    {option.label}
+                                <span
+                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2"
+                                    style={{
+                                        borderColor: selected
+                                            ? BRAND
+                                            : "#6B7280",
+                                    }}
+                                >
+                                    {selected && (
+                                        <span
+                                            className="h-3 w-3 rounded-full"
+                                            style={{ backgroundColor: BRAND }}
+                                        />
+                                    )}
                                 </span>
 
-                                {selected && (
-                                    <CheckCircle2
-                                        size={18}
-                                        className="text-[#EB455F]"
-                                    />
-                                )}
+                                <span>{option.label}</span>
                             </button>
                         );
                     })}
@@ -1144,7 +1492,7 @@ export default function ExamPage() {
                 : [];
 
             return (
-                <div className="space-y-3">
+                <div className="space-y-1">
                     {options.map((option, index) => {
                         const selected = selectedValues.includes(
                             option.value
@@ -1154,37 +1502,44 @@ export default function ExamPage() {
                             <button
                                 key={`${option.value}-${index}`}
                                 type="button"
+                                role="checkbox"
+                                aria-checked={selected}
                                 disabled={submitted}
                                 onClick={() => {
                                     const next = selected
                                         ? selectedValues.filter(
                                             (item) => item !== option.value
                                         )
-                                        : [
-                                            ...selectedValues,
-                                            option.value,
-                                        ];
+                                        : [...selectedValues, option.value];
 
-                                    selectAnswer(currentData.id, next);
+                                    selectAnswer(question.id, next);
                                 }}
-                                className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left ${
-                                    selected
-                                        ? "border-[#EB455F] bg-[#FFF5F6] dark:bg-[#402a32]"
-                                        : "border-[var(--border-color)] hover:bg-[var(--surface-bg)]"
-                                }`}
+                                className="flex w-full items-center gap-3 rounded-lg py-2 text-left transition hover:bg-[var(--surface-bg)] disabled:cursor-not-allowed"
                             >
-                                <span className="flex h-6 w-6 items-center justify-center rounded border border-[var(--border-color)]">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-bg)] text-[0.9em] font-bold">
+                                    {String.fromCharCode(65 + index)}
+                                </span>
+
+                                <span
+                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded border-2"
+                                    style={{
+                                        borderColor: selected
+                                            ? BRAND
+                                            : "#6B7280",
+                                        backgroundColor: selected
+                                            ? BRAND
+                                            : "transparent",
+                                    }}
+                                >
                                     {selected && (
                                         <Check
                                             size={15}
-                                            className="text-[#EB455F]"
+                                            className="text-white"
                                         />
                                     )}
                                 </span>
 
-                                <span className="text-sm">
-                                    {option.label}
-                                </span>
+                                <span>{option.label}</span>
                             </button>
                         );
                     })}
@@ -1193,49 +1548,43 @@ export default function ExamPage() {
         }
 
         if (
-            [
-                "ESSAY",
-                "LETTER",
-                "REPORT",
-                "SPEAKING_RESPONSE",
-            ].includes(questionType)
+            [...WRITING_TYPES, "SPEAKING_RESPONSE"].includes(questionType)
         ) {
             if (questionType === "SPEAKING_RESPONSE") {
                 return (
-                    <p className={`text-xs ${mutedText}`}>
+                    <p className={`text-sm ${mutedText}`}>
                         Speaking responses are submitted using the audio
-                        recorder below.
+                        recorder above.
                     </p>
                 );
             }
 
+            const text =
+                typeof currentAnswer === "string" ? currentAnswer : "";
+
             return (
-                <textarea
-                    disabled={submitted}
-                    value={
-                        typeof currentAnswer === "string"
-                            ? currentAnswer
-                            : ""
-                    }
-                    onChange={(event) =>
-                        selectAnswer(
-                            currentData.id,
-                            event.target.value
-                        )
-                    }
-                    rows={12}
-                    placeholder="Write your response here..."
-                    className="w-full resize-y rounded-xl border border-[var(--border-color)] bg-[var(--input-bg)] p-4 text-sm outline-none focus:border-[#EB455F]"
-                />
+                <div>
+                    <textarea
+                        disabled={submitted}
+                        value={text}
+                        onChange={(event) =>
+                            selectAnswer(question.id, event.target.value)
+                        }
+                        rows={16}
+                        placeholder="Write your response here..."
+                        className="w-full resize-y rounded border border-[#9CA3AF] bg-[var(--input-bg)] p-4 leading-7 outline-none focus:border-[#EB455F] focus:ring-1 focus:ring-[#EB455F]"
+                    />
+
+                    <p className={`mt-2 text-sm font-semibold ${mutedText}`}>
+                        Word count: {countWords(text)}
+                    </p>
+                </div>
             );
         }
 
         if (
             questionType.startsWith("MATCHING") ||
-            [
-                "MAP_LABELING",
-                "DIAGRAM_LABELING",
-            ].includes(questionType)
+            ["MAP_LABELING", "DIAGRAM_LABELING"].includes(questionType)
         ) {
             const labels =
                 content.items ||
@@ -1246,8 +1595,8 @@ export default function ExamPage() {
             if (Array.isArray(labels) && labels.length > 0) {
                 const value =
                     currentAnswer &&
-                    typeof currentAnswer === "object" &&
-                    !Array.isArray(currentAnswer)
+                        typeof currentAnswer === "object" &&
+                        !Array.isArray(currentAnswer)
                         ? currentAnswer
                         : {};
 
@@ -1258,8 +1607,8 @@ export default function ExamPage() {
                                 typeof item === "string"
                                     ? item
                                     : item.text ||
-                                      item.label ||
-                                      `Item ${index + 1}`;
+                                    item.label ||
+                                    `Item ${index + 1}`;
 
                             const key =
                                 typeof item === "object"
@@ -1273,9 +1622,9 @@ export default function ExamPage() {
                             return (
                                 <div
                                     key={key}
-                                    className="rounded-xl border border-[var(--border-color)] p-3"
+                                    className="flex flex-wrap items-center gap-3"
                                 >
-                                    <p className="mb-2 text-xs font-semibold">
+                                    <p className="min-w-[180px] flex-1">
                                         {label}
                                     </p>
 
@@ -1283,19 +1632,14 @@ export default function ExamPage() {
                                         disabled={submitted}
                                         value={value[key] || ""}
                                         onChange={(event) =>
-                                            selectAnswer(
-                                                currentData.id,
-                                                {
-                                                    ...value,
-                                                    [key]: event.target.value,
-                                                }
-                                            )
+                                            selectAnswer(question.id, {
+                                                ...value,
+                                                [key]: event.target.value,
+                                            })
                                         }
-                                        className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-bg)] p-3 text-sm"
+                                        className={`${inputClass} w-56`}
                                     >
-                                        <option value="">
-                                            Select answer
-                                        </option>
+                                        <option value="">Select answer</option>
 
                                         {options.map(
                                             (option, optionIndex) => (
@@ -1321,21 +1665,138 @@ export default function ExamPage() {
                 disabled={submitted}
                 type="text"
                 value={
-                    typeof currentAnswer === "string"
-                        ? currentAnswer
-                        : ""
+                    typeof currentAnswer === "string" ? currentAnswer : ""
                 }
                 onChange={(event) =>
-                    selectAnswer(
-                        currentData.id,
-                        event.target.value
-                    )
+                    selectAnswer(question.id, event.target.value)
                 }
-                placeholder="Type your answer here..."
-                className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-bg)] px-4 py-3 text-sm outline-none focus:border-[#EB455F]"
+                aria-label={`Answer for question ${question.questionNumber || ""}`}
+                autoComplete="off"
+                className={`${inputClass} ${inline ? "w-44 sm:w-56" : "w-full max-w-md"
+                    }`}
             />
         );
     };
+
+    const renderQuestion = (question, index) => {
+        const number = getQuestionNumber(question, index);
+        const content = question.content || {};
+        const questionType = question.questionType || "";
+        const questionText = getQuestionText(content);
+        const instruction = getQuestionInstruction(content);
+        const isFlagged = flagged.includes(question.id);
+
+        const flagButton = (
+            <button
+                type="button"
+                onClick={() => toggleFlag(question.id)}
+                aria-label={
+                    isFlagged
+                        ? `Remove flag from question ${number}`
+                        : `Flag question ${number} for review`
+                }
+                title={isFlagged ? "Flagged" : "Flag for review"}
+                className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--surface-bg)]"
+                style={isFlagged ? { color: "#E8A12C" } : undefined}
+            >
+                <Flag
+                    size={16}
+                    fill={isFlagged ? "currentColor" : "none"}
+                />
+            </button>
+        );
+
+        // Gap-fill style: number box + input sit inside the sentence.
+        if (COMPLETION_TYPES.includes(questionType)) {
+            const raw =
+                content.text ||
+                content.sentence ||
+                content.summary ||
+                content.statement ||
+                questionText;
+
+            const parts = splitAtBlank(raw);
+
+            return (
+                <div
+                    key={question.id}
+                    id={`q-${question.id}`}
+                    onClick={() => setCurrentQuestion(index)}
+                    className="scroll-mt-24"
+                >
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        {parts ? (
+                            <>
+                                {parts[0] && (
+                                    <span>
+                                        <ContentText value={parts[0]} />
+                                    </span>
+                                )}
+
+                                <NumberBox value={number} />
+                                {renderInput(question, true)}
+
+                                {parts[1] && (
+                                    <span>
+                                        <ContentText value={parts[1]} />
+                                    </span>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                <NumberBox value={number} />
+
+                                <span>
+                                    <ContentText value={raw} />
+                                </span>
+
+                                {renderInput(question, true)}
+                            </>
+                        )}
+
+                        {flagButton}
+                    </div>
+
+                    {instruction && (
+                        <p className={`mt-2 text-[0.85em] ${mutedText}`}>
+                            <ContentText value={instruction} />
+                        </p>
+                    )}
+                </div>
+            );
+        }
+
+        return (
+            <div
+                key={question.id}
+                id={`q-${question.id}`}
+                onClick={() => setCurrentQuestion(index)}
+                className="scroll-mt-24"
+            >
+                <div className="flex items-start gap-3">
+                    <NumberBox value={number} />
+
+                    <p className="flex-1 pt-1 leading-7">
+                        <ContentText value={questionText} />
+                    </p>
+
+                    {flagButton}
+                </div>
+
+                {instruction && (
+                    <p className={`mt-2 text-[0.85em] ${mutedText}`}>
+                        <ContentText value={instruction} />
+                    </p>
+                )}
+
+                <div className="mt-4 sm:pl-12">{renderInput(question)}</div>
+            </div>
+        );
+    };
+
+    // ----------------------------------------------------------------
+    // Early states
+    // ----------------------------------------------------------------
 
     if (loading) {
         return (
@@ -1354,23 +1815,18 @@ export default function ExamPage() {
         return (
             <div className="flex min-h-screen items-center justify-center bg-[var(--page-bg)] p-4">
                 <div className={`${cardClass} w-full max-w-md p-6 text-center`}>
-                    <X
-                        size={32}
-                        className="mx-auto text-[#EB455F]"
-                    />
+                    <X size={32} className="mx-auto text-[#EB455F]" />
 
                     <h2 className="mt-3 text-lg font-extrabold">
                         Unable to load exam
                     </h2>
 
-                    <p className={`mt-2 text-sm ${mutedText}`}>
-                        {loadError}
-                    </p>
+                    <p className={`mt-2 text-sm ${mutedText}`}>{loadError}</p>
 
                     <button
                         type="button"
                         onClick={loadExam}
-                        className={`${buttonBase} mt-5 bg-[#EB455F] px-5 py-3 text-sm font-bold text-white`}
+                        className={`${buttonBase} mt-5 rounded-xl bg-[#EB455F] px-5 py-3 text-sm font-bold text-white`}
                     >
                         Retry
                     </button>
@@ -1379,18 +1835,13 @@ export default function ExamPage() {
         );
     }
 
-    if (totalQuestions === 0) {
+    if (totalQuestions === 0 || !activePart) {
         return (
             <div className="flex min-h-screen items-center justify-center bg-[var(--page-bg)] p-4">
                 <div className={`${cardClass} max-w-md p-6 text-center`}>
-                    <FileText
-                        size={32}
-                        className="mx-auto text-[#EB455F]"
-                    />
+                    <FileText size={32} className="mx-auto text-[#EB455F]" />
 
-                    <h2 className="mt-3 font-extrabold">
-                        No questions found
-                    </h2>
+                    <h2 className="mt-3 font-extrabold">No questions found</h2>
 
                     <p className={`mt-2 text-sm ${mutedText}`}>
                         This attempt does not currently contain any questions.
@@ -1400,855 +1851,734 @@ export default function ExamPage() {
         );
     }
 
+    // ----------------------------------------------------------------
+    // Render
+    // ----------------------------------------------------------------
+
+    const summaryLine = ["LISTENING", "READING"].includes(activeSection)
+        ? `${SUMMARY_TEXT[activeSection]} ${rangeFrom}-${rangeTo}`
+        : SUMMARY_TEXT[activeSection] || "Answer the questions";
+
     return (
-        <div className="min-h-screen bg-[var(--page-bg)] text-[var(--text-primary)] dark:bg-[#17151b]">
-            <header className="sticky top-0 z-40 border-b border-[var(--border-color)] bg-[var(--card-bg)] shadow-sm dark:bg-[#211b22]">
-                <div className="mx-auto flex min-h-[68px] max-w-[1800px] items-center justify-between gap-3 px-3 py-3 sm:px-5 lg:px-7">
-                    <div className="flex min-w-0 items-center gap-3">
-                        <button
-                            type="button"
-                            onClick={() => navigate(-1)}
-                            aria-label="Exit exam"
-                            className={`${buttonBase} h-10 w-10 shrink-0 border border-[var(--border-color)]`}
-                        >
-                            <ArrowLeft size={19} />
-                        </button>
+        <div
+            className="flex h-[100dvh] flex-col overflow-hidden bg-[var(--card-bg)] text-[var(--text-primary)]"
+        >
+            {/* ---------------- TOP BAR ---------------- */}
 
-                        <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EB455F] text-lg font-black text-white sm:flex">
-                            E
-                        </div>
+            <header className="relative z-30 flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-[var(--border-color)] bg-[var(--card-bg)] px-3 sm:px-4">
+                <button
+                    type="button"
+                    onClick={() => {
+                        if (document.fullscreenElement) {
+                            document.exitFullscreen?.();
+                        } else {
+                            document.documentElement.requestFullscreen?.();
+                        }
+                    }}
+                    className={`${buttonBase} h-9 rounded border border-[var(--border-color)] px-3 text-sm font-bold`}
+                >
+                    <Maximize2 size={16} />
+                    <span className="hidden sm:inline">Fullscreen</span>
+                </button>
 
-                        <div className="min-w-0">
-                            <h1 className="truncate text-sm font-extrabold sm:text-base">
-                                {title}
-                            </h1>
+                <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-base font-extrabold sm:text-lg">
+                    <Clock3 size={18} fill="currentColor" className="text-[var(--text-primary)]" />
 
-                            <p className={`mt-0.5 text-[10px] sm:text-xs ${mutedText}`}>
-                                {isPractice
-                                    ? "Practice examination"
-                                    : "Full mock examination"}
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                        {timeRemaining !== null && (
-                            <div className="hidden items-center gap-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-bg)] px-3 py-2 sm:flex">
-                                <Clock3
-                                    size={16}
-                                    className="text-[#EB455F]"
-                                />
-
-                                <div>
-                                    <p className={`text-[9px] font-semibold ${mutedText}`}>
-                                        TIME REMAINING
-                                    </p>
-
-                                    <p className="font-mono text-sm font-black tabular-nums">
-                                        {formatTime(timeRemaining)}
-                                    </p>
-                                </div>
-                            </div>
-                        )}
-
-                        <button
-                            type="button"
-                            onClick={() => {
-                                if (document.fullscreenElement) {
-                                    document.exitFullscreen?.();
-                                } else {
-                                    document.documentElement.requestFullscreen?.();
-                                }
-                            }}
-                            aria-label="Toggle fullscreen"
-                            className={`${buttonBase} hidden h-10 w-10 border border-[var(--border-color)] sm:inline-flex`}
-                        >
-                            <Maximize2 size={17} />
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => setShowSubmitModal(true)}
-                            disabled={submitted || submitting}
-                            className={`${buttonBase} h-10 bg-[#EB455F] px-3 text-xs font-bold text-white sm:px-5 sm:text-sm`}
-                        >
-                            <span className="hidden sm:inline">
-                                Submit exam
-                            </span>
-
-                            <Send size={15} />
-                        </button>
-                    </div>
-                </div>
-
-                <div className="flex items-center justify-between border-t border-[var(--border-color)] px-4 py-2 sm:hidden">
-                    <span className={`text-[10px] font-semibold ${mutedText}`}>
+                    <span className="font-mono tabular-nums">
                         {timeRemaining !== null
                             ? formatTime(timeRemaining)
-                            : "Untimed practice"}
+                            : "Untimed"}
+                    </span>
+                </div>
+
+                <div className="flex items-center gap-3">
+                    <span
+                        className={`hidden text-xs font-semibold sm:inline ${mutedText}`}
+                        aria-live="polite"
+                    >
+                        {savingQuestion
+                            ? "Saving..."
+                            : submitted
+                                ? "Submitted"
+                                : `${answeredCount}/${totalQuestions} answered`}
                     </span>
 
-                    <span className="text-[10px] font-semibold text-[#EB455F]">
-                        {answeredCount}/{totalQuestions} answered
-                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setShowMenu((value) => !value)}
+                        aria-label="Open menu"
+                        aria-expanded={showMenu}
+                        className={`${buttonBase} h-9 w-9 rounded`}
+                    >
+                        <Menu size={26} />
+                    </button>
                 </div>
             </header>
 
-            <main className="mx-auto max-w-[1800px] px-3 py-4 sm:px-5 sm:py-5 lg:px-7">
-                <section className={`${cardClass} mb-5 overflow-hidden`}>
-                    <div className="flex flex-col gap-3 p-3 sm:p-4 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto pb-1 lg:pb-0">
-                            {sections.map((section) => {
+            {/* ---------------- PART STRIP ---------------- */}
+
+            <div className="shrink-0 border-b border-[var(--border-color)] bg-[var(--card-bg)] px-4 py-3 sm:px-6">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <div className="flex items-center gap-3">
+                        {sectionParts.map((part) => {
+                            const active = part.key === activePart.key;
+
+                            return (
+                                <button
+                                    key={part.key}
+                                    type="button"
+                                    onClick={() => goToPart(part.key)}
+                                    aria-current={active ? "true" : undefined}
+                                    className={`text-base ${active
+                                        ? "font-extrabold"
+                                        : `font-medium ${mutedText} hover:text-[var(--text-primary)]`
+                                        }`}
+                                >
+                                    Part {part.number}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                        <span className="rounded bg-[#111] px-2.5 py-1 text-xs font-bold text-white">
+                            Text size ({fontScale}x)
+                        </span>
+
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setTextStep((value) => Math.max(0, value - 1))
+                            }
+                            disabled={textStep === 0}
+                            aria-label="Decrease text size"
+                            className={`${buttonBase} h-6 w-6 rounded bg-[#111] text-sm font-bold text-white`}
+                        >
+                            -
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setTextStep((value) =>
+                                    Math.min(TEXT_SCALES.length - 1, value + 1)
+                                )
+                            }
+                            disabled={textStep === TEXT_SCALES.length - 1}
+                            aria-label="Increase text size"
+                            className={`${buttonBase} h-6 w-6 rounded bg-[#111] text-sm font-bold text-white`}
+                        >
+                            +
+                        </button>
+                    </div>
+
+                    {sectionsPresent.length > 1 && (
+                        <div className="ml-auto flex flex-wrap items-center gap-1">
+                            {sectionsPresent.map((section) => {
                                 const Icon = section.icon;
-
-                                const active =
-                                    activeSection === section.id;
-
-                                const count = questions.filter(
-                                    (question) =>
-                                        getSectionFromQuestion(question) ===
-                                        section.id
-                                ).length;
-
-                                if (count === 0) return null;
+                                const active = activeSection === section.id;
 
                                 return (
                                     <button
                                         key={section.id}
                                         type="button"
-                                        onClick={() =>
-                                            changeSection(section.id)
-                                        }
-                                        className={`flex min-w-[105px] flex-1 items-center justify-center gap-2 rounded-xl px-3 py-3 text-xs font-bold sm:min-w-[125px] sm:text-sm ${
-                                            active
-                                                ? "bg-[#EB455F] text-white shadow-md"
-                                                : "text-[var(--text-secondary)] hover:bg-[var(--surface-bg)]"
-                                        }`}
+                                        onClick={() => changeSection(section.id)}
+                                        className={`${buttonBase} h-8 rounded px-3 text-xs font-bold ${active
+                                            ? "bg-[#111] text-white"
+                                            : "border border-[var(--border-color)] text-[var(--text-secondary)] hover:bg-[var(--surface-bg)]"
+                                            }`}
                                     >
-                                        <Icon size={17} />
-
+                                        <Icon size={14} />
                                         {section.label}
-
-                                        {active && <Check size={14} />}
                                     </button>
                                 );
                             })}
                         </div>
+                    )}
+                </div>
 
-                        <div className="flex items-center justify-between gap-3 border-t border-[var(--border-color)] pt-3 lg:border-0 lg:pt-0">
-                            <div>
-                                <p className={`text-[10px] font-semibold ${mutedText}`}>
-                                    EXAM PROGRESS
-                                </p>
+                <p className="mt-1.5 text-base">{summaryLine}</p>
+            </div>
 
-                                <p className="mt-1 text-xs font-extrabold">
-                                    {progress}% completed
-                                </p>
-                            </div>
-
-                            <div className="h-2 w-28 overflow-hidden rounded-full bg-[var(--surface-bg)] sm:w-36">
-                                <div
-                                    className="h-full rounded-full bg-[#EB455F] transition-all"
-                                    style={{ width: `${progress}%` }}
-                                />
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                        <span className="rounded-lg bg-[#FFF0F3] p-2 text-[#EB455F] dark:bg-[#402a32]">
-                            {sectionInfo &&
-                                React.createElement(sectionInfo.icon, {
-                                    size: 17,
-                                })}
-                        </span>
-
-                        <div>
-                            <h2 className="text-base font-extrabold sm:text-lg">
-                                {sectionInfo?.label || activeSection} Section
-                            </h2>
-
-                            <p className={`mt-0.5 text-[10px] sm:text-xs ${mutedText}`}>
-                                {currentPart?.title ||
-                                    `Question ${currentQuestion + 1}`}
-                            </p>
-                        </div>
-                    </div>
+            {saveError && (
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#F5C2CB] bg-[#FFF0F3] px-4 py-2 text-sm text-[#B42342] dark:bg-[#402a32] dark:text-[#FF9AAB]">
+                    <span className="flex items-center gap-2">
+                        <AlertCircle size={16} />
+                        {saveError}
+                    </span>
 
                     <button
                         type="button"
                         onClick={() =>
-                            setShowMobilePalette((value) => !value)
+                            flushPendingAnswers().catch(() => undefined)
                         }
-                        className={`${buttonBase} border border-[var(--border-color)] px-3 py-2 text-xs font-bold lg:hidden`}
+                        className="font-bold underline"
                     >
-                        <Menu size={15} />
-                        Question palette
+                        Retry save
                     </button>
                 </div>
+            )}
 
-                <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_350px]">
-                    <div className="min-w-0 space-y-5">
-                        {isListening && currentPart?.audioAssetKey && (
-                            <section className={`${cardClass} overflow-hidden`}>
-                                <div className="flex items-center gap-2 border-b border-[var(--border-color)] px-4 py-3">
-                                    <Headphones
-                                        size={18}
-                                        className="text-[#EB455F]"
-                                    />
+            {/* ---------------- SPLIT AREA ---------------- */}
 
-                                    <div>
-                                        <h3 className="text-xs font-extrabold">
-                                            Listening audio
-                                        </h3>
+            <div
+                ref={splitContainerRef}
+                className="relative flex min-h-0 flex-1 flex-col lg:flex-row"
+                style={{ "--split": `${split}%` }}
+            >
+                {/* LEFT: passage */}
 
-                                        <p className={`text-[10px] ${mutedText}`}>
-                                            {currentPart.title || "Audio section"}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <div className="p-4">
-                                    <div className="flex items-center gap-4 rounded-xl bg-[var(--surface-bg)] p-4">
-                                        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#EB455F] text-white">
-                                            <Headphones size={19} />
-                                        </div>
-
-                                        <div className="min-w-0 flex-1">
-                                            <p className="text-xs font-bold">
-                                                Audio asset configured
-                                            </p>
-
-                                            <p className={`mt-1 text-[10px] ${mutedText}`}>
-                                                Secure audio playback requires the
-                                                backend audio streaming endpoint.
-                                            </p>
-                                        </div>
-
-                                        <Volume2
-                                            size={18}
-                                            className={mutedText}
-                                        />
-                                    </div>
-                                </div>
-                            </section>
+                {hasPassage && (
+                    <div
+                        ref={leftScrollRef}
+                        className="max-h-[42vh] shrink-0 overflow-y-auto border-b border-[var(--border-color)] px-4 py-5 sm:px-6 lg:max-h-none lg:w-[var(--split)] lg:border-b-0 lg:pb-28"
+                        style={{ fontSize: `${18 * fontScale}px` }}
+                    >
+                        {currentPart?.instructions && (
+                            <div className="mb-4 italic leading-9 text-[var(--text-secondary)]">
+                                <ContentText value={currentPart.instructions} />
+                            </div>
                         )}
 
-                        {isSpeaking && (
-                            <section className={`${cardClass} overflow-hidden`}>
-                                <div className="flex items-center gap-2 border-b border-[var(--border-color)] px-4 py-3">
-                                    <Mic
-                                        size={18}
-                                        className="text-[#EB455F]"
-                                    />
+                        <PassageContent passage={activePart.passage} />
+                    </div>
+                )}
 
-                                    <div>
-                                        <h3 className="text-xs font-extrabold">
-                                            Speaking recording
-                                        </h3>
+                {/* DIVIDER */}
 
-                                        <p className={`text-[10px] ${mutedText}`}>
-                                            Part {currentPartNumber || "—"} ·
-                                            Audio response
+                {hasPassage && (
+                    <div className="relative hidden w-px shrink-0 bg-[var(--border-color)] lg:block">
+                        <div
+                            onPointerDown={(event) => {
+                                event.preventDefault();
+                                setDragging(true);
+                            }}
+                            className="absolute inset-y-0 -left-1.5 w-3 cursor-col-resize"
+                        />
+
+                        <button
+                            type="button"
+                            aria-label="Resize panels"
+                            onPointerDown={(event) => {
+                                event.preventDefault();
+                                setDragging(true);
+                            }}
+                            onKeyDown={(event) => {
+                                if (event.key === "ArrowLeft") {
+                                    setSplit((value) => Math.max(25, value - 3));
+                                }
+                                if (event.key === "ArrowRight") {
+                                    setSplit((value) => Math.min(75, value + 3));
+                                }
+                            }}
+                            className="absolute left-1/2 top-1/2 flex h-8 w-9 -translate-x-1/2 -translate-y-1/2 cursor-col-resize items-center justify-center rounded border border-[var(--text-primary)] bg-[var(--card-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EB455F]"
+                        >
+                            <ArrowLeftRight size={18} />
+                        </button>
+                    </div>
+                )}
+
+                {/* RIGHT: questions */}
+
+                <div
+                    ref={rightScrollRef}
+                    className="min-h-0 flex-1 overflow-y-auto px-4 pb-28 pt-5 sm:px-8 lg:min-w-0"
+                    style={{ fontSize: `${18 * fontScale}px` }}
+                >
+                    <div className={hasPassage ? "" : "mx-auto max-w-3xl"}>
+                        {!hasPassage && currentPart?.instructions && (
+                            <div className="mb-6 italic leading-8 text-[var(--text-secondary)]">
+                                <ContentText value={currentPart.instructions} />
+                            </div>
+                        )}
+
+                        {/* Listening audio */}
+
+                        {isListening && currentPart?.id && (
+                            <div className="mb-8 flex items-center gap-4 rounded border border-[var(--border-color)] bg-[var(--surface-bg)] p-4">
+                                <span
+                                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white"
+                                    style={{ backgroundColor: BRAND }}
+                                >
+                                    <Headphones size={20} />
+                                </span>
+
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-[0.85em] font-bold">
+                                        {currentPart.title || "Listening audio"}
+                                    </p>
+
+                                    {audioLoading && (
+                                        <p className={`mt-1 text-[0.7em] ${mutedText}`}>
+                                            Loading audio...
                                         </p>
-                                    </div>
+                                    )}
+
+                                    {audioError && (
+                                        <p className="mt-1 text-[0.7em] text-red-500">
+                                            {audioError}
+                                        </p>
+                                    )}
+
+                                    {listeningAudioUrl && (
+                                        <audio
+                                            ref={audioRef}
+                                            key={listeningAudioUrl}
+                                            controls
+                                            preload="metadata"
+                                            src={listeningAudioUrl}
+                                            className="mt-3 h-9 w-full"
+                                        >
+                                            Your browser does not support audio playback.
+                                        </audio>
+                                    )}
                                 </div>
 
-                                <div className="space-y-4 p-4">
-                                    <label className="flex items-start gap-3 rounded-xl border border-[var(--border-color)] p-3">
-                                        <input
-                                            type="checkbox"
-                                            checked={recordingConsent}
-                                            disabled={
-                                                recordingActive ||
-                                                recordingUploading ||
-                                                submitted
-                                            }
-                                            onChange={(event) =>
-                                                setRecordingConsent(
-                                                    event.target.checked
-                                                )
-                                            }
-                                            className="mt-1 accent-[#EB455F]"
-                                        />
+                                <Volume2 size={18} className={mutedText} />
+                            </div>
+                        )}
 
-                                        <span className="text-xs leading-5">
-                                            I consent to recording and processing
-                                            my Speaking response for IELTS
-                                            assessment.
-                                        </span>
-                                    </label>
+                        {/* Speaking recorder */}
 
-                                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--surface-bg)] p-4">
-                                        <div>
-                                            <p className="text-sm font-extrabold">
-                                                {recordingActive
-                                                    ? "Recording in progress"
-                                                    : recordingUploading
-                                                        ? "Uploading recording..."
-                                                        : recordingCompleted
-                                                            ? "Recording uploaded"
-                                                            : "Ready to record"}
-                                            </p>
+                        {isSpeaking && (
+                            <div className="mb-8 rounded border border-[var(--border-color)] p-4 sm:p-5">
+                                <div className="flex items-center gap-2">
+                                    <Mic size={18} style={{ color: BRAND }} />
 
-                                            <p className={`mt-1 text-xs ${mutedText}`}>
-                                                {formatTime(recordingSeconds)}
-                                                {" / "}
-                                                00:15:00 maximum
-                                            </p>
-                                        </div>
+                                    <h3 className="text-[0.85em] font-extrabold">
+                                        Speaking recording · Part{" "}
+                                        {currentPartNumber || "—"}
+                                    </h3>
+                                </div>
 
-                                        {!recordingActive &&
-                                            !recordingUploading &&
-                                            !recordingCompleted && (
-                                                <button
-                                                    type="button"
-                                                    disabled={
-                                                        submitted ||
-                                                        !recordingConsent ||
-                                                        !currentPartNumber
-                                                    }
-                                                    onClick={startSpeakingRecording}
-                                                    className={`${buttonBase} bg-[#EB455F] px-4 py-3 text-xs font-bold text-white`}
-                                                >
-                                                    <Mic size={16} />
-                                                    Start recording
-                                                </button>
-                                            )}
+                                <label className="mt-4 flex items-start gap-3 text-[0.8em] leading-6">
+                                    <input
+                                        type="checkbox"
+                                        checked={recordingConsent}
+                                        disabled={
+                                            recordingActive ||
+                                            recordingUploading ||
+                                            submitted
+                                        }
+                                        onChange={(event) =>
+                                            setRecordingConsent(
+                                                event.target.checked
+                                            )
+                                        }
+                                        className="mt-1.5 accent-[#EB455F]"
+                                    />
 
-                                        {recordingActive && (
+                                    <span>
+                                        I consent to recording and processing my
+                                        Speaking response for IELTS assessment.
+                                    </span>
+                                </label>
+
+                                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded bg-[var(--surface-bg)] p-4">
+                                    <div>
+                                        <p className="text-[0.9em] font-extrabold">
+                                            {recordingActive
+                                                ? "Recording in progress"
+                                                : recordingUploading
+                                                    ? "Uploading recording..."
+                                                    : recordingCompleted
+                                                        ? "Recording uploaded"
+                                                        : "Ready to record"}
+                                        </p>
+
+                                        <p className={`mt-1 text-[0.75em] ${mutedText}`}>
+                                            {formatTime(recordingSeconds)} /
+                                            00:15:00 maximum
+                                        </p>
+                                    </div>
+
+                                    {!recordingActive &&
+                                        !recordingUploading &&
+                                        !recordingCompleted && (
                                             <button
                                                 type="button"
-                                                onClick={stopSpeakingRecording}
-                                                className={`${buttonBase} bg-[#EB455F] px-4 py-3 text-xs font-bold text-white`}
+                                                disabled={
+                                                    submitted ||
+                                                    !recordingConsent ||
+                                                    !currentPartNumber
+                                                }
+                                                onClick={startSpeakingRecording}
+                                                className={`${buttonBase} rounded bg-[#EB455F] px-4 py-2.5 text-[0.75em] font-bold text-white hover:bg-[#D63A53]`}
                                             >
-                                                <Square size={15} />
-                                                Stop recording
+                                                <Mic size={16} />
+                                                Start recording
                                             </button>
                                         )}
 
-                                        {recordingUploading && (
-                                            <div className="flex items-center gap-2 text-xs font-bold text-[#E8A12C]">
-                                                <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#E8A12C] border-t-transparent" />
-                                                Uploading
-                                            </div>
-                                        )}
+                                    {recordingActive && (
+                                        <button
+                                            type="button"
+                                            onClick={stopSpeakingRecording}
+                                            className={`${buttonBase} rounded bg-[#EB455F] px-4 py-2.5 text-[0.75em] font-bold text-white hover:bg-[#D63A53]`}
+                                        >
+                                            <Square size={15} />
+                                            Stop recording
+                                        </button>
+                                    )}
 
-                                        {recordingCompleted && (
+                                    {recordingUploading && (
+                                        <div className="flex items-center gap-2 text-[0.75em] font-bold text-[#E8A12C]">
+                                            <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#E8A12C] border-t-transparent" />
+                                            Uploading
+                                        </div>
+                                    )}
+
+                                    {recordingCompleted && (
+                                        <CheckCircle2
+                                            size={25}
+                                            className="text-[#16A37A]"
+                                        />
+                                    )}
+                                </div>
+
+                                {recordingAudioUrl && (
+                                    <div className="mt-3 rounded border border-[var(--border-color)] bg-[var(--surface-bg)] p-4">
+                                        <p className="mb-2 text-[0.8em] font-bold">
+                                            Your recording preview
+                                        </p>
+
+                                        <audio
+                                            controls
+                                            preload="metadata"
+                                            src={recordingAudioUrl}
+                                            className="h-9 w-full"
+                                        >
+                                            Your browser does not support audio playback.
+                                        </audio>
+                                    </div>
+                                )}
+
+                                {recordingError && (
+                                    <div className="mt-3 flex items-start gap-2 rounded bg-[#FFF0F3] p-3 text-[0.75em] text-[#B42342]">
+                                        <AlertCircle
+                                            size={16}
+                                            className="mt-0.5 shrink-0"
+                                        />
+                                        {recordingError}
+                                    </div>
+                                )}
+
+                                {recordingCompleted && !transcriptionJob && (
+                                    <button
+                                        type="button"
+                                        onClick={completeSpeakingSubmission}
+                                        disabled={submitted}
+                                        className={`${buttonBase} mt-3 w-full rounded bg-[#EB455F] px-4 py-3 text-[0.75em] font-bold text-white hover:bg-[#D63A53]`}
+                                    >
+                                        <Upload size={15} />
+                                        Submit recording for transcription
+                                    </button>
+                                )}
+
+                                {transcriptionJob && (
+                                    <div className="mt-3 rounded border border-[#16A37A]/30 bg-[#16A37A]/5 p-3">
+                                        <p className="flex items-center gap-2 text-[0.8em] font-extrabold">
                                             <CheckCircle2
-                                                size={25}
+                                                size={17}
                                                 className="text-[#16A37A]"
                                             />
+                                            Transcription queued
+                                        </p>
+
+                                        <p className={`mt-2 text-[0.75em] ${mutedText}`}>
+                                            Status: {transcriptionJob.status}
+                                        </p>
+
+                                        {transcriptionJob.jobId && (
+                                            <p className={`mt-1 break-all text-[0.65em] ${mutedText}`}>
+                                                Job ID: {transcriptionJob.jobId}
+                                            </p>
                                         )}
                                     </div>
+                                )}
+                            </div>
+                        )}
 
-                                    {recordingError && (
-                                        <div className="flex items-start gap-2 rounded-xl bg-[#FFF0F3] p-3 text-xs text-[#EB455F]">
-                                            <AlertCircle
-                                                size={16}
-                                                className="shrink-0"
+                        {/* Question groups */}
+
+                        {blocks.map((block, blockIndex) => {
+                            const from = getQuestionNumber(
+                                block.items[0].question,
+                                block.items[0].index
+                            );
+
+                            const last = block.items[block.items.length - 1];
+                            const to = getQuestionNumber(
+                                last.question,
+                                last.index
+                            );
+
+                            return (
+                                <section
+                                    key={`${block.key}-${blockIndex}`}
+                                    className="mb-12"
+                                >
+                                    <h2 className="text-[1.5em] font-medium leading-tight">
+                                        {from === to
+                                            ? `Question ${from}`
+                                            : `Questions ${from}-${to}`}
+                                    </h2>
+
+                                    {block.group?.title && (
+                                        <p className="mt-3 font-bold">
+                                            <ContentText
+                                                value={block.group.title}
                                             />
-                                            {recordingError}
+                                        </p>
+                                    )}
+
+                                    {block.group?.instructions && (
+                                        <div className="mt-3 leading-8">
+                                            <ContentText
+                                                value={block.group.instructions}
+                                            />
                                         </div>
                                     )}
 
-                                    {recordingCompleted && !transcriptionJob && (
-                                        <button
-                                            type="button"
-                                            onClick={completeSpeakingSubmission}
-                                            disabled={submitted}
-                                            className={`${buttonBase} w-full bg-[#EB455F] px-4 py-3 text-xs font-bold text-white`}
-                                        >
-                                            <Upload size={15} />
-                                            Submit recording for transcription
-                                        </button>
-                                    )}
-
-                                    {transcriptionJob && (
-                                        <div className="rounded-xl border border-[#16A37A]/30 bg-[#16A37A]/5 p-3">
-                                            <div className="flex items-center gap-2">
-                                                <CheckCircle2
-                                                    size={17}
-                                                    className="text-[#16A37A]"
-                                                />
-
-                                                <p className="text-xs font-extrabold">
-                                                    Transcription queued
-                                                </p>
-                                            </div>
-
-                                            <p className={`mt-2 text-xs ${mutedText}`}>
-                                                Status: {transcriptionJob.status}
-                                            </p>
-
-                                            {transcriptionJob.jobId && (
-                                                <p className={`mt-1 break-all text-[10px] ${mutedText}`}>
-                                                    Job ID: {transcriptionJob.jobId}
-                                                </p>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            </section>
-                        )}
-
-                        <section className={`${cardClass} overflow-hidden`}>
-                            <div className="flex items-center justify-between border-b border-[var(--border-color)] px-4 py-3 sm:px-5">
-                                <div className="flex items-center gap-2">
-                                    <FileText
-                                        size={17}
-                                        className="text-[#EB455F]"
-                                    />
-
-                                    <h3 className="text-xs font-extrabold">
-                                        {currentData.questionGroup?.title ||
-                                            currentPart?.title ||
-                                            "Question instructions"}
-                                    </h3>
-                                </div>
-
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        setShowInstructions((value) => !value)
-                                    }
-                                    className="text-[10px] font-bold text-[#EB455F]"
-                                >
-                                    {showInstructions
-                                        ? "Hide details"
-                                        : "View instructions"}
-                                </button>
-                            </div>
-
-                            <div className="p-4 sm:p-6">
-                                {currentData.questionGroup?.passage && (
-                                    <div className="mb-5 rounded-xl bg-[var(--surface-bg)] p-4">
-                                        <PassageContent
-                                            passage={
-                                                currentData.questionGroup.passage
-                                            }
-                                        />
+                                    <div className="mt-6 space-y-8">
+                                        {block.items.map((item) =>
+                                            renderQuestion(
+                                                item.question,
+                                                item.index
+                                            )
+                                        )}
                                     </div>
-                                )}
-
-                                {currentPart?.instructions && (
-                                    <div className="mb-4 text-sm leading-6 text-[var(--text-secondary)]">
-                                        <ContentText
-                                            value={currentPart.instructions}
-                                        />
-                                    </div>
-                                )}
-
-                                {currentData.questionGroup?.instructions && (
-                                    <div className="mb-4 text-sm leading-6 text-[var(--text-secondary)]">
-                                        <ContentText
-                                            value={
-                                                currentData.questionGroup.instructions
-                                            }
-                                        />
-                                    </div>
-                                )}
-
-                                {showInstructions && (
-                                    <div className="mb-4 rounded-xl border border-[#F1DDE2] bg-[#FFF7F8] p-4 dark:bg-[#30232D]">
-                                        <p className="text-xs font-extrabold text-[#EB455F]">
-                                            Important instructions
-                                        </p>
-
-                                        <p className={`mt-2 text-xs leading-5 ${mutedText}`}>
-                                            Read each question carefully and
-                                            review your answers before submitting.
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
-                        </section>
-
-                        <section className={`${cardClass} overflow-hidden`}>
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-color)] px-4 py-3 sm:px-5">
-                                <div>
-                                    <p className={`text-[10px] font-semibold ${mutedText}`}>
-                                        QUESTION {currentQuestion + 1} OF {totalQuestions}
-                                    </p>
-
-                                    <h3 className="mt-1 text-sm font-extrabold">
-                                        {questionText}
-                                    </h3>
-                                </div>
-
-                                <button
-                                    type="button"
-                                    onClick={toggleFlag}
-                                    className={`${buttonBase} border px-3 py-2 text-[10px] font-bold ${
-                                        flagged.includes(currentData.id)
-                                            ? "border-[#EB455F] bg-[#FFF0F3] text-[#EB455F]"
-                                            : "border-[var(--border-color)] text-[var(--text-secondary)]"
-                                    }`}
-                                >
-                                    <Flag
-                                        size={14}
-                                        fill={
-                                            flagged.includes(currentData.id)
-                                                ? "currentColor"
-                                                : "none"
-                                        }
-                                    />
-
-                                    {flagged.includes(currentData.id)
-                                        ? "Flagged"
-                                        : "Flag for review"}
-                                </button>
-                            </div>
-
-                            <div className="p-4 sm:p-6">
-                                {instruction && (
-                                    <p className={`mb-4 text-xs ${mutedText}`}>
-                                        <ContentText value={instruction} />
-                                    </p>
-                                )}
-
-                                {[
-                                    "SENTENCE_COMPLETION",
-                                    "SUMMARY_COMPLETION",
-                                    "NOTE_COMPLETION",
-                                    "FORM_COMPLETION",
-                                    "TABLE_COMPLETION",
-                                    "FLOW_CHART_COMPLETION",
-                                    "GAP_FILL",
-                                    "SHORT_ANSWER",
-                                ].includes(questionType) && (
-                                    <div className="mb-4 rounded-xl bg-[var(--surface-bg)] p-4 text-sm leading-7">
-                                        <ContentText
-                                            value={
-                                                content.text ||
-                                                content.sentence ||
-                                                content.summary ||
-                                                content.statement ||
-                                                questionText
-                                            }
-                                        />
-                                    </div>
-                                )}
-
-                                {renderAnswerInput()}
-
-                                {savingQuestion === currentData.id && (
-                                    <p className="mt-3 text-[10px] font-semibold text-[#E8A12C]">
-                                        Saving answer...
-                                    </p>
-                                )}
-
-                                {saveError && (
-                                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FFF0F3] p-3 text-xs text-[#EB455F]">
-                                        <span>{saveError}</span>
-
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                saveAnswer(
-                                                    currentData.id,
-                                                    latestAnswersRef.current[
-                                                        currentData.id
-                                                    ]
-                                                ).catch(() => undefined)
-                                            }
-                                            className="font-bold underline"
-                                        >
-                                            Retry save
-                                        </button>
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="flex items-center justify-between gap-3 border-t border-[var(--border-color)] bg-[var(--surface-bg)] px-4 py-3 sm:px-5">
-                                <button
-                                    type="button"
-                                    onClick={previousQuestion}
-                                    disabled={currentQuestion === 0}
-                                    className={`${buttonBase} border border-[var(--border-color)] bg-[var(--card-bg)] px-3 py-2.5 text-xs font-bold`}
-                                >
-                                    <ChevronLeft size={16} />
-                                    <span className="hidden sm:inline">
-                                        Previous
-                                    </span>
-                                </button>
-
-                                <span className={`text-[10px] font-semibold ${mutedText}`}>
-                                    {answeredCount} / {totalQuestions} answered
-                                </span>
-
-                                <button
-                                    type="button"
-                                    onClick={nextQuestion}
-                                    disabled={
-                                        currentQuestion === totalQuestions - 1
-                                    }
-                                    className={`${buttonBase} bg-[#EB455F] px-3 py-2.5 text-xs font-bold text-white`}
-                                >
-                                    <span className="hidden sm:inline">
-                                        Next question
-                                    </span>
-
-                                    <span className="sm:hidden">
-                                        Next
-                                    </span>
-
-                                    <ChevronRight size={16} />
-                                </button>
-                            </div>
-                        </section>
-
-                        {showMobilePalette && (
-                            <section className={`${cardClass} p-4 lg:hidden`}>
-                                <QuestionPalette
-                                    questions={questions}
-                                    current={currentQuestion}
-                                    getStatus={getQuestionStatus}
-                                    onSelect={goToQuestion}
-                                />
-                            </section>
-                        )}
+                                </section>
+                            );
+                        })}
                     </div>
+                </div>
+            </div>
 
-                    <aside className="hidden min-w-0 space-y-5 lg:block">
-                        <section className={`${cardClass} p-4 sm:p-5`}>
-                            <div className="mb-4 flex items-center justify-between">
-                                <div>
-                                    <h3 className="text-sm font-extrabold">
-                                        Question palette
-                                    </h3>
+            {/* ---------------- BOTTOM CONTROLS ---------------- */}
 
-                                    <p className={`mt-1 text-[10px] ${mutedText}`}>
-                                        Navigate between questions
-                                    </p>
-                                </div>
+            <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end justify-between">
+                <div className="pointer-events-auto flex">
+                    <button
+                        type="button"
+                        onClick={previousPart}
+                        disabled={activePartIndex === 0}
+                        aria-label="Previous part"
+                        className={`${buttonBase} h-10 w-10 rounded-tr bg-[#111] text-white disabled:bg-[#A5A1AC] disabled:opacity-100`}
+                    >
+                        <ArrowLeft size={20} />
+                    </button>
 
-                                <MoreHorizontal
-                                    size={19}
-                                    className={mutedText}
-                                />
-                            </div>
+                    <button
+                        type="button"
+                        onClick={nextPart}
+                        disabled={activePartIndex === allParts.length - 1}
+                        aria-label="Next part"
+                        className={`${buttonBase} h-10 w-10 bg-[#111] text-white disabled:bg-[#A5A1AC] disabled:opacity-100`}
+                    >
+                        <ArrowRight size={20} />
+                    </button>
+                </div>
 
-                            <QuestionPalette
-                                questions={questions}
-                                current={currentQuestion}
-                                getStatus={getQuestionStatus}
-                                onSelect={goToQuestion}
+                <div className="pointer-events-auto flex items-center gap-2 p-1.5">
+                    <button
+                        type="button"
+                        onClick={() => setShowPalette((value) => !value)}
+                        aria-label="Question palette"
+                        aria-expanded={showPalette}
+                        className={`${buttonBase} h-10 w-11 rounded bg-[#1D7CE8] text-white hover:bg-[#1668C4]`}
+                    >
+                        <ListChecks size={20} />
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setShowSubmitModal(true)}
+                        disabled={submitted || submitting}
+                        className={`${buttonBase} h-10 rounded px-4 text-base font-bold text-white`}
+                        style={{ backgroundColor: BRAND }}
+                        onMouseEnter={(event) => {
+                            event.currentTarget.style.backgroundColor =
+                                BRAND_HOVER;
+                        }}
+                        onMouseLeave={(event) => {
+                            event.currentTarget.style.backgroundColor = BRAND;
+                        }}
+                    >
+                        Submit
+                        <Send size={17} />
+                    </button>
+                </div>
+            </div>
+
+            {/* ---------------- PALETTE POPUP ---------------- */}
+
+            {showPalette && (
+                <>
+                    <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setShowPalette(false)}
+                    />
+
+                    <div className="fixed bottom-16 right-2 z-50 max-h-[65vh] w-[min(94vw,400px)] overflow-y-auto rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-4 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                            <h3 className="text-sm font-extrabold">
+                                Question palette
+                            </h3>
+
+                            <button
+                                type="button"
+                                onClick={() => setShowPalette(false)}
+                                aria-label="Close palette"
+                                className="rounded p-1 hover:bg-[var(--surface-bg)]"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <div className="space-y-4">
+                            {sectionsPresent.map((section) => {
+                                const items = questions
+                                    .map((question, index) => ({
+                                        question,
+                                        index,
+                                    }))
+                                    .filter(
+                                        (item) =>
+                                            getSectionFromQuestion(
+                                                item.question
+                                            ) === section.id
+                                    );
+
+                                return (
+                                    <div key={section.id}>
+                                        {sectionsPresent.length > 1 && (
+                                            <p className={`mb-2 text-xs font-bold ${mutedText}`}>
+                                                {section.label}
+                                            </p>
+                                        )}
+
+                                        <QuestionPalette
+                                            items={items}
+                                            current={currentQuestion}
+                                            getStatus={getQuestionStatus}
+                                            onSelect={goToQuestion}
+                                        />
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[var(--border-color)] pt-3">
+                            <Legend color="bg-[#EB455F]" label="Current" />
+                            <Legend color="bg-[#16A37A]" label="Answered" />
+                            <Legend color="bg-[#E8A12C]" label="Flagged" />
+                            <Legend
+                                color="bg-[var(--surface-bg)] border border-[var(--border-color)]"
+                                label="Not answered"
                             />
+                        </div>
 
-                            <div className="mt-5 space-y-2 border-t border-[var(--border-color)] pt-4">
-                                <Legend
-                                    color="bg-[#EB455F]"
-                                    label="Current question"
-                                />
+                        <div className="mt-4">
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="font-bold">Completion</span>
 
-                                <Legend
-                                    color="bg-[#16A37A]"
-                                    label="Answered"
-                                />
+                                <span
+                                    className="font-extrabold"
+                                    style={{ color: BRAND }}
+                                >
+                                    {progress}%
+                                </span>
+                            </div>
 
-                                <Legend
-                                    color="bg-[#E8A12C]"
-                                    label="Flagged"
-                                />
-
-                                <Legend
-                                    color="bg-[var(--surface-bg)]"
-                                    label="Not answered"
+                            <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--border-color)]">
+                                <div
+                                    className="h-full rounded-full transition-all"
+                                    style={{
+                                        width: `${progress}%`,
+                                        backgroundColor: BRAND,
+                                    }}
                                 />
                             </div>
 
-                            <div className="mt-5 rounded-xl bg-[var(--surface-bg)] p-3">
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="font-bold">
-                                        Completion
-                                    </span>
+                            <p className={`mt-2 text-[11px] ${mutedText}`}>
+                                {totalQuestions - answeredCount} questions
+                                remaining
+                            </p>
+                        </div>
+                    </div>
+                </>
+            )}
 
-                                    <span className="font-extrabold text-[#EB455F]">
-                                        {progress}%
-                                    </span>
-                                </div>
+            {/* ---------------- MENU ---------------- */}
 
-                                <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--border-color)]">
-                                    <div
-                                        className="h-full rounded-full bg-[#EB455F]"
-                                        style={{ width: `${progress}%` }}
-                                    />
-                                </div>
+            {showMenu && (
+                <>
+                    <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setShowMenu(false)}
+                    />
 
-                                <p className={`mt-2 text-[10px] ${mutedText}`}>
-                                    {totalQuestions - answeredCount} questions
-                                    remaining
-                                </p>
-                            </div>
-                        </section>
+                    <div className="fixed right-2 top-[64px] z-50 w-72 rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-4 shadow-2xl">
+                        <p className="truncate text-sm font-extrabold">
+                            {title}
+                        </p>
 
-                        <section className={`${cardClass} overflow-hidden`}>
-                            <div className="border-b border-[var(--border-color)] p-4">
-                                <h3 className="text-sm font-extrabold">
-                                    Exam tools
-                                </h3>
+                        <p className={`mt-0.5 text-xs ${mutedText}`}>
+                            {isPractice
+                                ? "Practice examination"
+                                : "Full mock examination"}
+                        </p>
 
-                                <p className={`mt-1 text-[10px] ${mutedText}`}>
-                                    Tools available during your exam
-                                </p>
-                            </div>
+                        <p className="mt-3 text-xs font-semibold">
+                            {answeredCount}/{totalQuestions} answered ·{" "}
+                            {flaggedCount} flagged
+                        </p>
 
-                            <div className="grid grid-cols-3 gap-2 p-3">
-                                {[
-                                    {
-                                        id: "QUESTIONS",
-                                        label: "Questions",
-                                        icon: FileText,
-                                    },
-                                    {
-                                        id: "NOTES",
-                                        label: "Notes",
-                                        icon: PenLine,
-                                    },
-                                    {
-                                        id: "CALCULATOR",
-                                        label: "Calculator",
-                                        icon: Calculator,
-                                    },
-                                ].map((tool) => {
-                                    const Icon = tool.icon;
-                                    const active = activeTool === tool.id;
+                        {sectionsPresent.length > 1 && (
+                            <div className="mt-3 space-y-1">
+                                {sectionsPresent.map((section) => {
+                                    const Icon = section.icon;
+                                    const active =
+                                        activeSection === section.id;
 
                                     return (
                                         <button
-                                            key={tool.id}
+                                            key={section.id}
                                             type="button"
                                             onClick={() =>
-                                                setActiveTool(tool.id)
+                                                changeSection(section.id)
                                             }
-                                            className={`flex flex-col items-center gap-2 rounded-xl p-3 text-[10px] font-bold ${
-                                                active
-                                                    ? "bg-[#FFF0F3] text-[#EB455F] dark:bg-[#402a32]"
-                                                    : "text-[var(--text-secondary)] hover:bg-[var(--surface-bg)]"
-                                            }`}
+                                            className={`flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm font-bold ${active
+                                                ? "bg-[#111] text-white"
+                                                : "hover:bg-[var(--surface-bg)]"
+                                                }`}
                                         >
-                                            <Icon size={19} />
-                                            {tool.label}
+                                            <Icon size={16} />
+                                            {section.label}
                                         </button>
                                     );
                                 })}
                             </div>
+                        )}
 
-                            {activeTool === "QUESTIONS" && (
-                                <div className="border-t border-[var(--border-color)] p-4">
-                                    <p className={`text-xs leading-5 ${mutedText}`}>
-                                        Select a question number to move
-                                        through your exam.
-                                    </p>
-                                </div>
-                            )}
-
-                            {activeTool === "NOTES" && (
-                                <div className="border-t border-[var(--border-color)] p-4">
-                                    <label className="mb-2 block text-xs font-bold">
-                                        Your notes
-                                    </label>
-
-                                    <textarea
-                                        value={notes}
-                                        onChange={(event) =>
-                                            setNotes(event.target.value)
-                                        }
-                                        rows={5}
-                                        placeholder="Write your notes here..."
-                                        className="w-full resize-none rounded-xl border border-[var(--border-color)] bg-[var(--input-bg)] p-3 text-xs outline-none"
-                                    />
-                                </div>
-                            )}
-
-                            {activeTool === "CALCULATOR" && (
-                                <div className="border-t border-[var(--border-color)] p-4">
-                                    <input
-                                        value={calculatorValue}
-                                        onChange={(event) =>
-                                            setCalculatorValue(
-                                                event.target.value
-                                            )
-                                        }
-                                        placeholder="Calculator display"
-                                        className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-bg)] p-3 text-right text-sm font-bold outline-none"
-                                    />
-
-                                    <p className={`mt-2 text-[10px] ${mutedText}`}>
-                                        Calculator display
-                                    </p>
-                                </div>
-                            )}
-                        </section>
-
-                        <section className="rounded-2xl border border-[#F1DDE2] bg-[#FFF7F8] p-4 dark:border-[#593440] dark:bg-[#30232D]">
-                            <div className="flex items-center gap-2 text-[#EB455F]">
-                                <Clock3 size={17} />
-
-                                <h3 className="text-xs font-extrabold">
-                                    Exam reminder
-                                </h3>
-                            </div>
-
-                            <p className="mt-2 text-[11px] leading-5 text-[var(--text-secondary)]">
-                                Review your flagged questions before
-                                submitting your exam.
-                            </p>
-
-                            <div className="mt-3 flex items-center justify-between text-[10px]">
-                                <span className={mutedText}>
-                                    Flagged questions
-                                </span>
-
-                                <span className="font-extrabold text-[#EB455F]">
-                                    {flaggedCount}
-                                </span>
-                            </div>
-                        </section>
-                    </aside>
-                </div>
-
-                <section className={`${cardClass} mt-5 flex flex-wrap items-center justify-between gap-3 p-3 sm:px-5`}>
-                    <div className="flex flex-wrap items-center gap-4">
-                        <Legend
-                            color="bg-[#16A37A]"
-                            label={`${answeredCount} Answered`}
-                        />
-
-                        <Legend
-                            color="bg-[#E8A12C]"
-                            label={`${flaggedCount} Flagged`}
-                        />
-
-                        <Legend
-                            color="bg-[#A5A1AC]"
-                            label={`${totalQuestions - answeredCount} Unanswered`}
-                        />
+                        <button
+                            type="button"
+                            onClick={() => navigate(-1)}
+                            className="mt-3 flex w-full items-center gap-2 rounded border border-[var(--border-color)] px-3 py-2 text-sm font-bold hover:bg-[var(--surface-bg)]"
+                        >
+                            <LogOut size={16} />
+                            Exit exam
+                        </button>
                     </div>
+                </>
+            )}
 
-                    <span className={`text-[10px] font-semibold ${mutedText}`}>
-                        <CheckCircle2
-                            size={13}
-                            className="mr-1 inline text-[#16A37A]"
-                        />
-
-                        {submitted ? "Submitted" : "Connected to server"}
-                    </span>
-                </section>
-
-                <footer className="py-5 text-center">
-                    <p className={`text-[10px] ${mutedText}`}>
-                        Equilx IELTS · Prepare with purpose
-                    </p>
-                </footer>
-            </main>
+            {/* ---------------- SUBMIT MODAL ---------------- */}
 
             {showSubmitModal && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
-                    <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--card-bg)] shadow-2xl dark:bg-[#211b22]">
+                    <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--card-bg)] shadow-2xl">
                         <div className="flex items-center justify-between border-b border-[var(--border-color)] p-5">
                             <div>
                                 <h2 className="text-base font-extrabold">
@@ -2262,9 +2592,8 @@ export default function ExamPage() {
 
                             <button
                                 type="button"
-                                onClick={() =>
-                                    setShowSubmitModal(false)
-                                }
+                                onClick={() => setShowSubmitModal(false)}
+                                aria-label="Close"
                                 className="rounded-lg p-2 hover:bg-[var(--surface-bg)]"
                             >
                                 <X size={19} />
@@ -2303,10 +2632,8 @@ export default function ExamPage() {
                             <div className="flex flex-col gap-2 pt-2 sm:flex-row">
                                 <button
                                     type="button"
-                                    onClick={() =>
-                                        setShowSubmitModal(false)
-                                    }
-                                    className={`${buttonBase} flex-1 border border-[var(--border-color)] px-4 py-3 text-xs font-bold`}
+                                    onClick={() => setShowSubmitModal(false)}
+                                    className={`${buttonBase} flex-1 rounded-xl border border-[var(--border-color)] px-4 py-3 text-xs font-bold`}
                                 >
                                     Review answers
                                 </button>
@@ -2315,7 +2642,7 @@ export default function ExamPage() {
                                     type="button"
                                     disabled={submitting}
                                     onClick={() => handleSubmit(false)}
-                                    className={`${buttonBase} flex-1 bg-[#EB455F] px-4 py-3 text-xs font-bold text-white`}
+                                    className={`${buttonBase} flex-1 rounded-xl bg-[#EB455F] px-4 py-3 text-xs font-bold text-white hover:bg-[#D63A53]`}
                                 >
                                     {submitting
                                         ? "Submitting..."
@@ -2337,6 +2664,10 @@ export default function ExamPage() {
         </div>
     );
 }
+
+// ------------------------------------------------------------------
+// SMALL COMPONENTS
+// ------------------------------------------------------------------
 
 function ContentText({ value }) {
     if (typeof value === "string" || typeof value === "number") {
@@ -2374,34 +2705,50 @@ function ContentText({ value }) {
 }
 
 function PassageContent({ passage }) {
+    // Plain-text passages keep their paragraph breaks.
+    if (typeof passage === "string") {
+        const paragraphs = passage
+            .split(/\n+/)
+            .map((paragraph) => paragraph.trim())
+            .filter(Boolean);
+
+        return (
+            <div className="space-y-5 leading-[2.1]">
+                {paragraphs.map((paragraph, index) => (
+                    <p key={index}>{paragraph}</p>
+                ))}
+            </div>
+        );
+    }
+
     return (
-        <div className="space-y-3 text-sm leading-7 text-[var(--text-secondary)]">
+        <div className="space-y-5 leading-[2.1]">
             <ContentText value={passage} />
         </div>
     );
 }
 
-function QuestionPalette({
-    questions,
-    current,
-    getStatus,
-    onSelect,
-}) {
+function NumberBox({ value }) {
     return (
-        <div className="grid grid-cols-5 gap-2">
-            {questions.map((question, index) => {
-                const status = getStatus(index);
+        <span className="inline-flex h-9 min-w-[2.25rem] shrink-0 items-center justify-center rounded border border-[var(--text-primary)] px-2 text-[0.95em] font-bold leading-none">
+            {value}
+        </span>
+    );
+}
 
-                const styles = {
-                    current:
-                        "border-[#EB455F] bg-[#EB455F] text-white",
-                    answered:
-                        "border-[#16A37A] bg-[#16A37A] text-white",
-                    flagged:
-                        "border-[#E8A12C] bg-[#FFF6E7] text-[#A66A0A]",
-                    unanswered:
-                        "border-[var(--border-color)] bg-[var(--surface-bg)] text-[var(--text-secondary)]",
-                };
+function QuestionPalette({ items, current, getStatus, onSelect }) {
+    const styles = {
+        current: "border-[#EB455F] bg-[#EB455F] text-white",
+        answered: "border-[#16A37A] bg-[#16A37A] text-white",
+        flagged: "border-[#E8A12C] bg-[#FFF6E7] text-[#A66A0A]",
+        unanswered:
+            "border-[var(--border-color)] bg-[var(--surface-bg)] text-[var(--text-secondary)]",
+    };
+
+    return (
+        <div className="grid grid-cols-8 gap-1.5">
+            {items.map(({ question, index }) => {
+                const status = getStatus(index);
 
                 return (
                     <button
@@ -2409,17 +2756,15 @@ function QuestionPalette({
                         type="button"
                         onClick={() => onSelect(index)}
                         aria-label={`Go to question ${index + 1}`}
-                        aria-current={
-                            index === current ? "step" : undefined
-                        }
-                        className={`relative flex h-10 items-center justify-center rounded-xl border text-xs font-extrabold ${styles[status]}`}
+                        aria-current={index === current ? "step" : undefined}
+                        className={`relative flex h-9 items-center justify-center rounded border text-xs font-extrabold ${styles[status]}`}
                     >
-                        {question.questionNumber || index + 1}
+                        {getQuestionNumber(question, index)}
 
                         {status === "flagged" && (
                             <Flag
-                                size={10}
-                                className="absolute right-1 top-1"
+                                size={9}
+                                className="absolute right-0.5 top-0.5"
                             />
                         )}
                     </button>
@@ -2432,11 +2777,9 @@ function QuestionPalette({
 function Legend({ color, label }) {
     return (
         <div className="flex items-center gap-2">
-            <span
-                className={`h-2.5 w-2.5 shrink-0 rounded-sm ${color}`}
-            />
+            <span className={`h-2.5 w-2.5 shrink-0 rounded-sm ${color}`} />
 
-            <span className="text-[10px] font-medium text-[var(--text-secondary)]">
+            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
                 {label}
             </span>
         </div>
@@ -2446,9 +2789,7 @@ function Legend({ color, label }) {
 function SummaryBox({ label, value, color }) {
     return (
         <div className="rounded-xl bg-[var(--surface-bg)] p-3 text-center">
-            <p className={`text-xl font-black ${color}`}>
-                {value}
-            </p>
+            <p className={`text-xl font-black ${color}`}>{value}</p>
 
             <p className={`mt-1 text-[10px] font-semibold ${mutedText}`}>
                 {label}

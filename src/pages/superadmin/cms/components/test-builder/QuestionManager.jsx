@@ -87,7 +87,7 @@ function formatQuestionType(type) {
         .join(" ");
 }
 
-export default function QuestionManager({ group, part }) {
+export default function QuestionManager({ group, part, section }) {
     const groupId = group?.id;
     const partId = part?.id || group?.testPartId;
 
@@ -379,7 +379,10 @@ export default function QuestionManager({ group, part }) {
                             </div>
 
                             {/* Answer Key Manager */}
-                            <AnswerKeyManager question={question} />
+                            <AnswerKeyManager
+                                question={question}
+                                section={section}
+                            />
                         </div>
                     ))}
                 </div>

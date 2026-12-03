@@ -141,7 +141,7 @@ export default function App() {
           <Route path="/student/progress" element={<MyProgressPage />} />
           <Route path="/student/ai-feedback" element={<AIFeedbackPage />} />
           <Route path="/student/live-speaking" element={<LiveSpeakingPage />} />
-          <Route path="/institute/chat" element={<ChatPage />} />
+           
           <Route path="/student/plan" element={<SubscriptionPlansPage />} />
           <Route path="/student/settings" element={<SettingsPage />} />
           {/* Practice and Mock Test Exam Runner */}
@@ -169,6 +169,8 @@ export default function App() {
           <Route path="/institute/study-resources" element={<StudyResources />} />
           <Route path="/institute/billing" element={<Billing />} />
           <Route path="/institute/settings" element={<InstituteSettings />} />
+          <Route path="/institute/chat" element={<ChatPage />} />
+         
 
 
 

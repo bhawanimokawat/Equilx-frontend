@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import {
   Search,
   FileText,
+  Layers3,
   Headphones,
   BookOpen,
   PenLine,
@@ -482,652 +483,323 @@ const continueTest = async () => {
 
   return (
     <StudentLayout>
-      <div className="mock-tests-page mx-auto w-full max-w-[1800px] space-y-5 text-[#252333] dark:text-white">
-
-        {/* HERO SECTION - ORIGINAL IMAGE PRESERVED */}
-
-        <section className="relative grid min-h-[220px] overflow-hidden rounded-2xl border border-[#F1DDE2] bg-gradient-to-r from-[#FFF5F7] via-white to-[#FFF0F3] dark:border-[#49333D] dark:from-[#30232D] dark:via-[#211e27] dark:to-[#30232D] lg:grid-cols-[minmax(0,1fr)_310px]">
-
-          <div className="relative z-10 p-5 sm:p-7">
-            <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#FF456C]">
-              Mock tests
-            </p>
-
-            <h1 className="mt-3 max-w-2xl text-3xl font-black leading-tight tracking-tight sm:text-5xl">
-              Full-length IELTS{" "}
-              <span className="text-[#FF456C]">mock tests</span>
-            </h1>
-
-            <p className="mt-3 max-w-xl text-sm leading-6 text-[#716A7B] dark:text-[#B9B2C2] sm:text-base">
-              Experience exam-style practice and track your band score.
-            </p>
-
-            <div className="mt-5 grid max-w-xl grid-cols-3 gap-3">
-              <div className="flex items-center gap-2">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FFF0F3] text-[#FF456C] dark:bg-[#38202B]">
-                  <FileText size={18} />
-                </span>
-                <div>
-                  <p className="text-[11px] font-extrabold">Exam format</p>
-                  <p className="mt-1 text-[10px] text-[#898394] dark:text-[#AAA5B4]">
-                    4 sections
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F4ECFF] text-[#873BFA] dark:bg-[#30243E]">
-                  <Clock size={18} />
-                </span>
-                <div>
-                  <p className="text-[11px] font-extrabold">Timed tests</p>
-                  <p className="mt-1 text-[10px] text-[#898394] dark:text-[#AAA5B4]">
-                    Real practice
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E5F9F1] text-[#00A879] dark:bg-[#203B33]">
-                  <BarChart3 size={18} />
-                </span>
-                <div>
-                  <p className="text-[11px] font-extrabold">Analysis</p>
-                  <p className="mt-1 text-[10px] text-[#898394] dark:text-[#AAA5B4]">
-                    Track scores
-                  </p>
-                </div>
-              </div>
-            </div>
+      <main className="mx-auto w-full max-w-[1500px] space-y-6 text-[#252333] dark:text-white">
+        {/* Page heading */}
+        <header className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-[#FFF0F3] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#D92E55] dark:bg-[#38202B] dark:text-[#FF91A8]">
+              Exam simulator
+            </span>
+            <span className="text-xs text-[#96909F] dark:text-[#898394]">
+              Full-length IELTS mock tests
+            </span>
           </div>
+          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">
+            IELTS Mock Tests
+          </h1>
+          <p className="max-w-2xl text-sm leading-6 text-[#777184] dark:text-[#AAA5B4]">
+            Take a complete exam-style test covering Listening, Reading,
+            Writing and Speaking.
+          </p>
+        </header>
 
-          <div className="relative hidden min-h-[220px] overflow-hidden lg:block">
-            <img
-              src={HERO_IMAGE}
-              alt="Books and study materials in a library"
-              loading="eager"
-              className="absolute inset-0 h-full w-full object-cover"
-            />
-
-            <div className="absolute inset-0 bg-gradient-to-r from-[#FFF5F7] via-[#FFF5F7]/25 to-transparent dark:from-[#30232D] dark:via-[#30232D]/20" />
-
-            <div className="absolute bottom-4 right-4 rounded-xl border border-white/80 bg-white/95 p-3 shadow-lg dark:border-[#49333D] dark:bg-[#211e27]">
-              <p className="text-xs font-extrabold text-[#252333] dark:text-white">
-                Prepare with purpose
-              </p>
-              <p className="mt-1 text-[10px] text-[#777184] dark:text-[#AAA5B4]">
-                Practice. Review. Improve.
-              </p>
-            </div>
-          </div>
+        {/* Compact performance overview */}
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            { label: "Available tests", value: pagination.total || mappedTests.length, icon: FileText, tone: "pink" },
+            { label: "Completed", value: completedCount, icon: CheckCircle2, tone: "navy" },
+            { label: "In progress", value: inProgressCount, icon: Clock, tone: "pink" },
+            { label: "Latest band", value: latestBand ?? "—", icon: BarChart3, tone: "navy" },
+          ].map((stat) => {
+            const Icon = stat.icon;
+            const pink = stat.tone === "pink";
+            return (
+              <div
+                key={stat.label}
+                className="flex min-w-0 items-center gap-3 rounded-xl border border-[#E8EAF0] bg-white p-3 shadow-[0_2px_8px_rgba(37,35,51,0.035)] dark:border-[#393440] dark:bg-[#211e27] sm:p-4"
+              >
+                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${pink ? "bg-[#FFF0F3] text-[#FF2454] dark:bg-[#38202B]" : "bg-[#EEF0FA] text-[#2B3467] dark:bg-[#2B2E45] dark:text-[#AEB8F0]"}`}>
+                  <Icon size={19} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-lg font-black tabular-nums">{stat.value}</span>
+                  <span className="block truncate text-[11px] text-[#898394] dark:text-[#AAA5B4]">{stat.label}</span>
+                </span>
+              </div>
+            );
+          })}
         </section>
 
-        {/* MAIN GRID */}
-
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-
-          <div className="min-w-0 space-y-4">
-
-            {/* SKILL TABS */}
-
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {skillTabs.map((tab) => {
-                const Icon = tab.icon;
-                const active = activeSkill === tab.name;
-
-                return (
-                  <button
-                    key={tab.name}
-                    type="button"
-                    onClick={() => setActiveSkill(tab.name)}
-                    className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-xs font-bold transition ${
-                      active
-                        ? "border-[#FF456C] bg-[#FF456C] text-white shadow-sm"
-                        : "border-[#E8EAF0] bg-white text-[#716A7B] hover:border-[#FF9BAF] hover:text-[#FF456C] dark:border-[#393440] dark:bg-[#211e27] dark:text-[#C6C0CD] dark:hover:border-[#75404F]"
-                    }`}
-                  >
-                    <Icon size={17} />
-                    {tab.name}
-                  </button>
-                );
-              })}
+        {/* Test library */}
+        <section className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h2 className="text-lg font-extrabold">Available mock tests</h2>
+              <p className="mt-1 text-xs text-[#898394] dark:text-[#AAA5B4]">
+                {filteredTests.length} {filteredTests.length === 1 ? "test" : "tests"} shown
+              </p>
             </div>
 
-            {/* SEARCH AND CATEGORIES */}
-
-            <Panel className="space-y-4">
-              <div className="relative">
-                <Search
-                  size={18}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8A8493]"
-                />
-
+            <div className="flex flex-col gap-2 sm:w-auto sm:flex-row">
+              <div className="relative sm:w-64">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#96909F]" />
                 <input
                   type="search"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search mock tests, topics, questions..."
-                  className="w-full rounded-xl border border-[#E8EAF0] bg-[#FAFAFC] py-3 pl-11 pr-4 text-sm text-[#252333] outline-none transition placeholder:text-[#AAA5B4] focus:border-[#FF8199] focus:bg-white dark:border-[#393440] dark:bg-[#292530] dark:text-white dark:placeholder:text-[#898394] dark:focus:bg-[#30232D]"
+                  placeholder="Search mock tests..."
+                  className="w-full rounded-xl border border-[#E8EAF0] bg-white py-2.5 pl-9 pr-3 text-sm outline-none transition placeholder:text-[#96909F] focus:border-[#FF829B] dark:border-[#393440] dark:bg-[#211e27] dark:text-white"
                 />
               </div>
-
-              <div className="flex flex-wrap gap-2">
-                {categories.map((category) => (
-                  <button
-                    key={category}
-                    type="button"
-                    onClick={() => setActiveCategory(category)}
-                    className={`rounded-full border px-3.5 py-2 text-[11px] font-semibold transition ${
-                      activeCategory === category
-                        ? "border-[#FF456C] bg-[#FF456C] text-white"
-                        : "border-[#E8EAF0] bg-white text-[#716A7B] hover:border-[#FF9BAF] dark:border-[#393440] dark:bg-[#211e27] dark:text-[#C6C0CD] dark:hover:border-[#75404F]"
-                    }`}
-                  >
-                    {category}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#ECECF1] pt-4 dark:border-[#393440]">
-                <p className="text-xs text-[#777184] dark:text-[#AAA5B4]">
-                  Showing{" "}
-                  <span className="font-extrabold text-[#252333] dark:text-white">
-                    {filteredTests.length}
-                  </span>{" "}
-                  mock tests
-                </p>
-
-                <label className="flex items-center gap-2 text-xs text-[#716A7B] dark:text-[#C6C0CD]">
-                  Sort by:
-                  <span className="relative">
-                    <select
-                      value={sortBy}
-                      onChange={(event) => setSortBy(event.target.value)}
-                      className="appearance-none rounded-lg border border-[#E8EAF0] bg-white py-2 pl-3 pr-8 text-xs font-semibold text-[#252333] outline-none focus:border-[#FF8199] dark:border-[#393440] dark:bg-[#292530] dark:text-white"
-                    >
-                      <option value="Latest">Latest</option>
-                      <option value="A-Z">Name A-Z</option>
-                    </select>
-                    <ChevronDown
-                      size={14}
-                      className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2"
-                    />
-                  </span>
-                </label>
-              </div>
-            </Panel>
-
-            {/* TEST CARDS */}
-
-            <div className="space-y-3">
-              {loading ? (
-                <Panel className="flex flex-col items-center py-14">
-                  <LoaderCircle
-                    size={30}
-                    className="animate-spin text-[#FF456C]"
-                  />
-                  <p className="mt-3 text-sm font-bold">
-                    Loading mock tests...
-                  </p>
-                </Panel>
-              ) : error ? (
-                <Panel className="py-10 text-center">
-                  <AlertCircle
-                    size={28}
-                    className="mx-auto text-red-500"
-                  />
-                  <h3 className="mt-3 text-base font-extrabold">
-                    Unable to load mock tests
-                  </h3>
-                  <p className="mt-2 text-sm text-[#777184]">
-                    {error}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={fetchTests}
-                    className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#FF456C] px-5 py-2.5 text-xs font-bold text-white"
-                  >
-                    <RefreshCw size={14} />
-                    Try again
-                  </button>
-                </Panel>
-              ) : (
-                <>
-                  {filteredTests.map((test) => (
-                    <article
-                      key={test.id}
-                      className="group grid gap-4 rounded-2xl border border-[#E8EAF0] bg-white p-3 text-[#252333] shadow-[0_3px_14px_rgba(20,20,40,0.025)] transition hover:border-[#FFB4C2] hover:shadow-md dark:border-[#393440] dark:bg-[#211e27] dark:text-white dark:hover:border-[#75404F] sm:grid-cols-[155px_minmax(0,1fr)] sm:p-4 lg:grid-cols-[165px_minmax(0,1fr)_150px]"
-                    >
-                      <div className="relative h-36 overflow-hidden rounded-xl bg-[#F2F2F6] dark:bg-[#292530] sm:h-full sm:min-h-[135px]">
-                        <img
-                          src={test.image}
-                          alt={test.title}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                        />
-
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
-
-                        <div className="absolute bottom-3 left-3 right-3">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-white/80">
-                            {test.category}
-                          </p>
-                          <p className="mt-1 text-sm font-black text-white">
-                            IELTS Test
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex min-w-0 flex-col justify-center">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm font-extrabold leading-5">
-                            {test.title}
-                          </h3>
-
-                          <span className="rounded-full bg-[#E5F9F1] px-2 py-1 text-[10px] font-extrabold text-[#009A69] dark:bg-[#203B33]">
-                            Published
-                          </span>
-                        </div>
-
-                        <p className="mt-2 text-xs leading-5 text-[#777184] dark:text-[#AAA5B4]">
-                          {test.subtitle}
-                        </p>
-
-                        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-[#716A7B] dark:text-[#C6C0CD]">
-                          <span className="flex items-center gap-1.5">
-                            <FileText size={14} />
-                            4 Sections
-                          </span>
-
-                          <span className="flex items-center gap-1.5">
-                            <Clock size={14} />
-                            Full-length test
-                          </span>
-
-                          <span className="flex items-center gap-1.5">
-                            <BarChart3 size={14} />
-                            Exam-style format
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-row items-center justify-between gap-3 border-t border-[#ECECF1] pt-3 dark:border-[#393440] sm:col-span-2 lg:col-span-1 lg:flex-col lg:items-stretch lg:justify-center lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
-                        <span className="flex w-fit items-center gap-1.5 rounded-full bg-[#E5F9F1] px-3 py-1.5 text-[11px] font-extrabold text-[#009A69] dark:bg-[#203B33]">
-                          <CheckCircle2 size={13} />
-                          Published
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={() => openTestDetails(test)}
-                          className="flex items-center justify-center gap-2 rounded-xl bg-[#FF456C] px-3 py-3 text-xs font-bold text-white transition hover:bg-[#E92E59] lg:w-full"
-                        >
-                          View test <ArrowRight size={15} />
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-
-                  {filteredTests.length === 0 && (
-                    <div className="rounded-2xl border border-dashed border-[#DCE0E9] bg-white px-5 py-14 text-center dark:border-[#48434E] dark:bg-[#211e27]">
-                      <Search
-                        size={28}
-                        className="mx-auto text-[#8A8493]"
-                      />
-
-                      <h3 className="mt-3 text-base font-extrabold">
-                        {tests.length === 0
-                          ? "No published mock tests available"
-                          : activeSkill !== "All Tests"
-                            ? "Full mock tests include all four skills"
-                            : "No mock tests found"}
-                      </h3>
-
-                      <p className="mt-2 text-sm text-[#777184] dark:text-[#AAA5B4]">
-                        {tests.length === 0
-                          ? "Published tests will appear here when they become available."
-                          : activeSkill !== "All Tests"
-                            ? "Choose All Tests to view the available full-length tests."
-                            : "Try changing your search or selected category."}
-                      </p>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearch("");
-                          setActiveSkill("All Tests");
-                          setActiveCategory("All");
-                        }}
-                        className="mt-4 rounded-xl bg-[#FF456C] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#E92E59]"
-                      >
-                        Reset filters
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {/* PAGINATION */}
-
-              {!loading && !error && pagination.totalPages > 1 && (
-                <div className="flex items-center justify-between rounded-xl border border-[#E8EAF0] bg-white p-3 dark:border-[#393440] dark:bg-[#211e27]">
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((value) => value - 1)}
-                    className="rounded-lg border border-[#E8EAF0] px-3 py-2 text-xs font-bold disabled:opacity-40 dark:border-[#393440]"
-                  >
-                    Previous
-                  </button>
-
-                  <span className="text-xs text-[#777184] dark:text-[#AAA5B4]">
-                    Page {pagination.page} of {pagination.totalPages}
-                  </span>
-
-                  <button
-                    type="button"
-                    disabled={page >= pagination.totalPages}
-                    onClick={() => setPage((value) => value + 1)}
-                    className="rounded-lg border border-[#E8EAF0] px-3 py-2 text-xs font-bold disabled:opacity-40 dark:border-[#393440]"
-                  >
-                    Next
-                  </button>
-                </div>
-              )}
+              <label className="relative flex items-center gap-2 rounded-xl border border-[#E8EAF0] bg-white px-3 dark:border-[#393440] dark:bg-[#211e27]">
+                <span className="whitespace-nowrap text-xs text-[#898394]">Sort:</span>
+                <select
+                  value={sortBy}
+                  onChange={(event) => setSortBy(event.target.value)}
+                  className="min-w-0 bg-transparent py-2.5 pr-1 text-xs font-bold text-[#252333] outline-none dark:text-white"
+                >
+                  <option value="Latest">Latest</option>
+                  <option value="A-Z">Name A-Z</option>
+                </select>
+              </label>
             </div>
           </div>
 
-          {/* RIGHT SIDEBAR */}
-
-          <aside className="space-y-4">
-
-            {/* PROGRESS PANEL */}
-
-            <Panel>
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold">
-                  Your mock test progress
-                </h3>
-
+          {/* Category filters */}
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {categories.map((category) => {
+              const active = activeCategory === category;
+              return (
                 <button
+                  key={category}
                   type="button"
-                  onClick={() => navigate("/progress")}
-                  className="flex shrink-0 items-center gap-1 text-xs font-bold text-[#FF456C]"
+                  onClick={() => setActiveCategory(category)}
+                  aria-pressed={active}
+                  className={`shrink-0 rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
+                    active
+                      ? "border-[#FF2454] bg-[#FF2454] text-white shadow-sm"
+                      : "border-[#E8EAF0] bg-white text-[#716A7B] hover:border-[#FF9BAF] dark:border-[#393440] dark:bg-[#211e27] dark:text-[#C6C0CD]"
+                  }`}
                 >
-                  View all <ArrowRight size={14} />
+                  {category}
                 </button>
-              </div>
+              );
+            })}
+          </div>
 
-              {historyLoading ? (
-                <div className="flex items-center justify-center py-8">
-                  <LoaderCircle
-                    size={22}
-                    className="animate-spin text-[#FF456C]"
-                  />
-                </div>
-              ) : historyError ? (
-                <p className="mt-4 text-xs text-red-500">
-                  {historyError}
-                </p>
-              ) : (
-                <div className="mt-4 flex items-center gap-4">
-                  <div className="relative flex h-28 w-28 shrink-0 items-center justify-center">
-                    <svg viewBox="0 0 120 120" className="-rotate-90">
-                      <circle
-                        cx="60"
-                        cy="60"
-                        r="48"
-                        fill="none"
-                        stroke="#E9E9EF"
-                        strokeWidth="10"
-                        className="dark:stroke-[#403B46]"
-                      />
-                      <circle
-                        cx="60"
-                        cy="60"
-                        r="48"
-                        fill="none"
-                        stroke="#FF456C"
-                        strokeWidth="10"
-                        strokeLinecap="round"
-                        strokeDasharray={`${totalAttempts ? (completedCount / totalAttempts) * 302 : 0} 302`}
-                      />
-                    </svg>
-
-                    <div className="absolute text-center">
-                      <p className="text-2xl font-black">
-                        {completedCount}
-                      </p>
-                      <p className="text-[10px] text-[#898394] dark:text-[#AAA5B4]">
-                        Completed
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-3">
-                    {[
-                      {
-                        label: "Completed",
-                        count: completedCount,
-                        color: "#00A879",
-                      },
-                      {
-                        label: "In progress",
-                        count: inProgressCount,
-                        color: "#FF456C",
-                      },
-                      {
-                        label: "Total attempts",
-                        count: totalAttempts,
-                        color: "#96909F",
-                      },
-                    ].map((item) => (
-                      <div
-                        key={item.label}
-                        className="flex items-center justify-between gap-2 text-xs"
-                      >
-                        <span className="flex items-center gap-2 text-[#777184] dark:text-[#C6C0CD]">
-                          <span
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: item.color }}
-                          />
-                          {item.label}
-                        </span>
-
-                        <span className="font-extrabold">
-                          {item.count}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </Panel>
-
-            {/* LATEST BAND SCORE */}
-
-            <Panel className="border-[#F1DDE2] bg-gradient-to-br from-white to-[#FFF6F8] dark:border-[#49333D] dark:from-[#211e27] dark:to-[#30232D]">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF0F3] text-[#FF456C] dark:bg-[#38202B]">
-                    <BarChart3 size={20} />
-                  </span>
-
-                  <h3 className="text-sm font-extrabold">
-                    Your latest band score
-                  </h3>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => navigate("/progress")}
-                  aria-label="View score details"
-                  className="text-[#FF456C]"
-                >
-                  <ArrowRight size={17} />
-                </button>
-              </div>
-
-              <div className="mt-4 rounded-xl bg-white/80 p-4 dark:bg-[#292530]">
-                <p className="text-xs text-[#777184] dark:text-[#AAA5B4]">
-                  Overall Band
-                </p>
-
-                <div className="mt-1 flex items-end justify-between">
-                  <p className="text-3xl font-black">
-                    {historyLoading ? "..." : latestBand ?? "—"}
-                  </p>
-                  <TrendingUp size={25} className="text-[#FF456C]" />
-                </div>
-
-                <p className="mt-2 text-[10px] text-[#898394] dark:text-[#AAA5B4]">
-                  {latestScore?.mockScore?.completedAt
-                    ? `Completed ${formatDate(latestScore.mockScore.completedAt)}`
-                    : "No evaluated mock score available yet."}
-                </p>
-              </div>
-
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                {[
-                  {
-                    label: "Listening",
-                    score: latestScore?.mockScore?.listeningBand,
-                    icon: Headphones,
-                  },
-                  {
-                    label: "Reading",
-                    score: latestScore?.mockScore?.readingBand,
-                    icon: BookOpen,
-                  },
-                  {
-                    label: "Writing",
-                    score: latestScore?.mockScore?.writingBand,
-                    icon: PenLine,
-                  },
-                  {
-                    label: "Speaking",
-                    score: latestScore?.mockScore?.speakingBand,
-                    icon: Mic,
-                  },
-                ].map((skill) => {
-                  const Icon = skill.icon;
-
-                  return (
-                    <div
-                      key={skill.label}
-                      className="rounded-xl border border-[#E8EAF0] bg-white/90 p-3 dark:border-[#393440] dark:bg-[#292530]"
-                    >
-                      <p className="text-[10px] font-bold text-[#777184] dark:text-[#AAA5B4]">
-                        {skill.label}
-                      </p>
-
-                      <div className="mt-2 flex items-center gap-2">
-                        <Icon size={15} className="text-[#FF456C]" />
-                        <span className="text-sm font-extrabold">
-                          {skill.score ?? "—"}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </Panel>
-
-            {/* RECENT MOCK TESTS */}
-
-            <Panel>
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold">
-                  Recent mock tests
-                </h3>
-
-                <button
-                  type="button"
-                  onClick={() => setShowAllRecent((value) => !value)}
-                  className="flex shrink-0 items-center gap-1 text-xs font-bold text-[#FF456C]"
-                >
-                  {showAllRecent ? "Show less" : "View all"}
-                  <ArrowRight size={14} />
-                </button>
-              </div>
-
-              <div className="mt-3 space-y-3">
-                {historyLoading ? (
-                  <p className="py-4 text-center text-xs text-[#898394]">
-                    Loading history...
-                  </p>
-                ) : historyError ? (
-                  <p className="text-xs text-red-500">
-                    {historyError}
-                  </p>
-                ) : visibleRecentTests.length === 0 ? (
-                  <p className="py-5 text-center text-xs text-[#898394]">
-                    No mock attempts yet.
-                  </p>
-                ) : (
-                  visibleRecentTests.map((test) => (
-                    <div
-                      key={test.id}
-                      className="flex items-center gap-3"
-                    >
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F4ECFF] text-[#873BFA] dark:bg-[#30243E]">
-                        <FileText size={18} />
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-bold">
-                          {getTestTitle(test.testVersion?.test)}
-                        </p>
-
-                        <p className="mt-1 flex items-center gap-1 text-[10px] text-[#777184] dark:text-[#AAA5B4]">
-                          <CalendarDays size={12} />
-                          {formatDate(test.submittedAt || test.startedAt)}
-                        </p>
-
-                        <p className="mt-1 text-[10px] text-[#898394]">
-                          {getStatus(test.status)}
-                        </p>
-                      </div>
-
-                      <span className="rounded-full bg-[#FFF0F3] px-2.5 py-1.5 text-xs font-extrabold text-[#FF456C] dark:bg-[#38202B]">
-                        {test.mockScore?.overallBand ?? "—"}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </Panel>
-
-            {/* UPGRADE CTA */}
-
-            <div className="overflow-hidden rounded-2xl border border-[#E8EAF0] bg-gradient-to-br from-white to-[#F4ECFF] p-5 dark:border-[#393440] dark:from-[#211e27] dark:to-[#30243E]">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#873BFA] shadow-sm dark:bg-[#382B47]">
-                <Sparkles size={21} />
-              </div>
-
-              <h3 className="mt-4 text-base font-extrabold">
-                Need more mock tests?
-              </h3>
-
-              <p className="mt-2 text-xs leading-5 text-[#716A7B] dark:text-[#C6C0CD]">
-                Explore premium practice and detailed performance analysis.
-              </p>
-
-              <button
-                type="button"
-                onClick={() => setShowUpgradeModal(true)}
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF456C] py-3 text-xs font-bold text-white transition hover:bg-[#E92E59]"
-              >
-                Explore plans <ArrowRight size={15} />
+          {loading ? (
+            <div className="flex flex-col items-center rounded-2xl border border-[#E8EAF0] bg-white py-16 dark:border-[#393440] dark:bg-[#211e27]">
+              <LoaderCircle size={28} className="animate-spin text-[#FF2454]" />
+              <p className="mt-3 text-sm font-semibold text-[#777184] dark:text-[#AAA5B4]">Loading mock tests...</p>
+            </div>
+          ) : error ? (
+            <div className="rounded-2xl border border-red-200 bg-red-50 px-5 py-12 text-center dark:border-red-900/50 dark:bg-red-950/20">
+              <AlertCircle size={27} className="mx-auto text-red-500" />
+              <h3 className="mt-3 text-base font-extrabold">Unable to load mock tests</h3>
+              <p className="mt-1 text-sm text-red-600 dark:text-red-300">{error}</p>
+              <button type="button" onClick={fetchTests} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#FF2454] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#E51F4B]">
+                <RefreshCw size={14} /> Try again
               </button>
             </div>
-          </aside>
-        </div>
+          ) : filteredTests.length ? (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {filteredTests.map((test) => (
+                <article
+                  key={test.id}
+                  className="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[#E8E3E9] bg-gradient-to-br from-white via-white to-[#FFFAFB] p-4 shadow-[0_2px_10px_rgba(37,35,51,0.04)] transition duration-200 hover:-translate-y-0.5 hover:border-[#FFB0C0] hover:shadow-[0_10px_24px_rgba(255,69,108,0.10)] dark:border-[#393440] dark:from-[#25212B] dark:via-[#211e27] dark:to-[#29222D] dark:hover:border-[#75404F]"
+                >
+                  <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[#FF2454] via-[#B84C8B] to-[#2B3467]" />
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#FFE0E7] bg-[#FFF0F3] text-[#FF2454] dark:border-[#593543] dark:bg-[#38202B]">
+                      <FileText size={22} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="line-clamp-2 text-sm font-extrabold leading-5 text-[#252333] dark:text-white">
+                        {test.title}
+                      </h3>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-md bg-[#FFF0F3] px-2 py-0.5 text-[10px] font-bold text-[#D83B60] dark:bg-[#38202B] dark:text-[#FF91A8]">
+                          {test.category}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#00866F] dark:text-[#63CDB8]">
+                          <CheckCircle2 size={12} /> Published
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="mt-3 text-xs leading-5 text-[#777184] dark:text-[#AAA5B4]">
+                    Complete mock examination with all four IELTS skills.
+                  </p>
+
+                  <div className="my-4 grid grid-cols-2 gap-2">
+                    <div className="flex items-center gap-2 rounded-xl border border-[#F0ECF1] bg-white/80 px-3 py-2.5 dark:border-[#393440] dark:bg-[#19171E]/60">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#FFF0F3] text-[#FF2454] dark:bg-[#38202B]">
+                        <Layers3 size={14} />
+                      </span>
+                      <span>
+                        <span className="block text-xs font-bold">4 Skills</span>
+                        <span className="block text-[10px] text-[#898394] dark:text-[#AAA5B4]">Full exam</span>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 rounded-xl border border-[#F0ECF1] bg-white/80 px-3 py-2.5 dark:border-[#393440] dark:bg-[#19171E]/60">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EEF0FA] text-[#2B3467] dark:bg-[#2B2E45] dark:text-[#AEB8F0]">
+                        <Clock size={14} />
+                      </span>
+                      <span>
+                        <span className="block text-xs font-bold">Timed</span>
+                        <span className="block text-[10px] text-[#898394] dark:text-[#AAA5B4]">Exam format</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openTestDetails(test)}
+                    className="mt-auto inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#FF2454] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:-translate-y-px hover:bg-[#E51F4B] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF2454] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#211e27]"
+                  >
+                    View test details <ArrowRight size={16} />
+                  </button>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-[#DCE0E9] bg-white px-5 py-14 text-center dark:border-[#48434E] dark:bg-[#211e27]">
+              <Search size={28} className="mx-auto text-[#898394]" />
+              <h3 className="mt-3 text-base font-extrabold">
+                {tests.length === 0 ? "No published mock tests available" : "No mock tests found"}
+              </h3>
+              <p className="mt-2 text-sm text-[#777184] dark:text-[#AAA5B4]">
+                {tests.length === 0
+                  ? "Published full mock tests will appear here when available."
+                  : "Try another category or search term."}
+              </p>
+              <button
+                type="button"
+                onClick={() => { setSearch(""); setActiveCategory("All"); }}
+                className="mt-4 rounded-lg bg-[#2B3467] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#222A56]"
+              >
+                Reset filters
+              </button>
+            </div>
+          )}
+
+          {!loading && !error && pagination.totalPages > 1 && (
+            <div className="flex items-center justify-between rounded-xl border border-[#E8EAF0] bg-white p-3 dark:border-[#393440] dark:bg-[#211e27]">
+              <span className="text-xs text-[#777184] dark:text-[#AAA5B4]">
+                Page {pagination.page} of {pagination.totalPages}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => setPage((value) => value - 1)}
+                  className="rounded-lg border border-[#E8EAF0] px-3 py-2 text-xs font-bold disabled:opacity-40 dark:border-[#48434E]"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= pagination.totalPages}
+                  onClick={() => setPage((value) => value + 1)}
+                  className="rounded-lg border border-[#E8EAF0] px-3 py-2 text-xs font-bold disabled:opacity-40 dark:border-[#48434E]"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Recent attempts and score summary */}
+        <section className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)]">
+          <div className="rounded-2xl border border-[#E8EAF0] bg-white p-4 dark:border-[#393440] dark:bg-[#211e27] sm:p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold">Recent mock attempts</h2>
+                <p className="mt-1 text-xs text-[#898394] dark:text-[#AAA5B4]">Your latest exam activity</p>
+              </div>
+              <button type="button" onClick={() => navigate("/progress")} className="inline-flex items-center gap-1 text-xs font-bold text-[#FF2454]">
+                View progress <ArrowRight size={14} />
+              </button>
+            </div>
+
+            {historyLoading ? (
+              <div className="flex justify-center py-8"><LoaderCircle size={21} className="animate-spin text-[#FF2454]" /></div>
+            ) : historyError ? (
+              <p className="py-5 text-xs text-red-500">{historyError}</p>
+            ) : visibleRecentTests.length === 0 ? (
+              <p className="py-7 text-center text-xs text-[#898394]">No mock attempts yet. Start your first full mock test above.</p>
+            ) : (
+              <div className="mt-4 divide-y divide-[#ECECF1] dark:divide-[#393440]">
+                {visibleRecentTests.map((attempt) => (
+                  <div key={attempt.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EEF0FA] text-[#2B3467] dark:bg-[#2B2E45] dark:text-[#AEB8F0]">
+                      <FileText size={17} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold">{getTestTitle(attempt.testVersion?.test)}</p>
+                      <p className="mt-1 text-[10px] text-[#898394] dark:text-[#AAA5B4]">
+                        {formatDate(attempt.submittedAt || attempt.startedAt)} · {getStatus(attempt.status)}
+                      </p>
+                    </div>
+                    <span className="rounded-lg bg-[#FFF0F3] px-2.5 py-1.5 text-xs font-extrabold text-[#FF2454] dark:bg-[#38202B]">
+                      {attempt.mockScore?.overallBand ?? "—"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {recentTests.length > 3 && (
+              <button type="button" onClick={() => setShowAllRecent((value) => !value)} className="mt-4 text-xs font-bold text-[#2B3467] dark:text-[#AEB8F0]">
+                {showAllRecent ? "Show less" : "Show all attempts"}
+              </button>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-[#F1DDE2] bg-gradient-to-br from-white to-[#FFF5F7] p-4 dark:border-[#49333D] dark:from-[#211e27] dark:to-[#30232D] sm:p-5">
+            <div className="flex items-center gap-2">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF0F3] text-[#FF2454] dark:bg-[#38202B]">
+                <BarChart3 size={19} />
+              </span>
+              <div>
+                <h2 className="text-sm font-extrabold">Latest band score</h2>
+                <p className="text-[10px] text-[#898394] dark:text-[#AAA5B4]">From your latest evaluated mock</p>
+              </div>
+            </div>
+            <div className="mt-4 flex items-end justify-between rounded-xl bg-white/80 p-4 dark:bg-[#292530]">
+              <div>
+                <p className="text-[11px] text-[#898394] dark:text-[#AAA5B4]">Overall band</p>
+                <p className="mt-1 text-3xl font-black">{historyLoading ? "..." : latestBand ?? "—"}</p>
+              </div>
+              <TrendingUp size={25} className="mb-1 text-[#FF2454]" />
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {[
+                { label: "Listening", score: latestScore?.mockScore?.listeningBand, icon: Headphones },
+                { label: "Reading", score: latestScore?.mockScore?.readingBand, icon: BookOpen },
+                { label: "Writing", score: latestScore?.mockScore?.writingBand, icon: PenLine },
+                { label: "Speaking", score: latestScore?.mockScore?.speakingBand, icon: Mic },
+              ].map((skill) => {
+                const Icon = skill.icon;
+                return (
+                  <div key={skill.label} className="flex items-center justify-between rounded-lg border border-[#F0E8ED] bg-white/80 px-3 py-2 dark:border-[#49333D] dark:bg-[#292530]">
+                    <span className="flex items-center gap-2 text-[10px] font-semibold text-[#777184] dark:text-[#AAA5B4]">
+                      <Icon size={13} className="text-[#FF2454]" /> {skill.label}
+                    </span>
+                    <span className="text-xs font-extrabold">{skill.score ?? "—"}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
 
         <p className="pb-2 text-center text-[11px] text-[#96909F] dark:text-[#777184]">
           Equilx IELTS · Prepare with purpose
         </p>
-      </div>
+      </main>
 
       {/* TEST DETAILS MODAL - ORIGINAL IMAGE PRESERVED */}
 
@@ -1144,36 +816,30 @@ const continueTest = async () => {
             aria-labelledby="mock-test-title"
             className="my-auto w-full max-w-lg overflow-hidden rounded-2xl border border-[#E8EAF0] bg-white text-[#252333] shadow-2xl dark:border-[#393440] dark:bg-[#211e27] dark:text-white"
           >
-            <div className="relative h-48 bg-[#F2F2F6] dark:bg-[#292530]">
-              <img
-                src={selectedTest.image}
-                alt={selectedTest.title}
-                className="h-full w-full object-cover"
-              />
-
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent" />
-
+            <div className="relative overflow-hidden border-b border-[#F1DDE2] bg-gradient-to-r from-[#FFF0F3] via-white to-[#EEF0FA] p-5 dark:border-[#49333D] dark:from-[#38202B] dark:via-[#211e27] dark:to-[#2B2E45] sm:p-6">
+              <div className="absolute -right-8 -top-12 h-40 w-40 rounded-full bg-[#FF2454]/10 blur-2xl" />
               <button
                 type="button"
                 onClick={closeTestModal}
                 disabled={starting}
                 aria-label="Close test details"
-                className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#252333] shadow-md disabled:opacity-50"
+                className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#252333] shadow-sm transition hover:bg-[#FFF0F3] disabled:opacity-50 dark:bg-[#292530] dark:text-white"
               >
                 <X size={18} />
               </button>
-
-              <div className="absolute bottom-4 left-5 right-5">
-                <span className="rounded-md bg-[#E5F9F1] px-2.5 py-1 text-[10px] font-extrabold text-[#009A69]">
-                  PUBLISHED TEST
+              <div className="relative pr-10">
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-white/90 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#00866F] dark:bg-[#203B33] dark:text-[#63CDB8]">
+                  <CheckCircle2 size={12} /> Published mock test
                 </span>
-
                 <h2
                   id="mock-test-title"
-                  className="mt-2 text-xl font-black text-white"
+                  className="mt-3 text-xl font-black leading-tight text-[#252333] dark:text-white"
                 >
                   {getTestTitle(testDetails || selectedTest)}
                 </h2>
+                <p className="mt-1 text-xs text-[#777184] dark:text-[#AAA5B4]">
+                  Full IELTS exam · Listening · Reading · Writing · Speaking
+                </p>
               </div>
             </div>
 
@@ -1350,7 +1016,7 @@ const continueTest = async () => {
                         starting ||
                         !testDetails.publishedVersion?.id
                       }
-                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#FF456C] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#E92E59] disabled:cursor-not-allowed disabled:opacity-60"
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#FF2454] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#E51F4B] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {starting ? (
                         <>
@@ -1443,7 +1109,7 @@ const continueTest = async () => {
                 setShowUpgradeModal(false);
                 navigate("/my-plan");
               }}
-              className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF456C] py-3.5 text-sm font-bold text-white transition hover:bg-[#E92E59]"
+              className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF2454] py-3.5 text-sm font-bold text-white transition hover:bg-[#E51F4B]"
             >
               View plans <ArrowRight size={17} />
             </button>

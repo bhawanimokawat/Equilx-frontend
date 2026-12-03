@@ -30,6 +30,21 @@ const attemptService = {
       .then(unwrap);
   },
 
+
+  getListeningAudio: (attemptId, partId, options = {}) => {
+    requireId(attemptId, "Attempt ID");
+    requireId(partId, "Part ID");
+
+    return api.get(
+      `/attempts/${encode(attemptId)}/parts/${encode(partId)}/audio`,
+      {
+        responseType: "blob",
+        signal: options.signal,
+      }
+    );
+  },
+
+
   getAnswers: (attemptId) => {
     requireId(attemptId, "Attempt ID");
 

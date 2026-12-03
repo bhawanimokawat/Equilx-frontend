@@ -1,5 +1,5 @@
 
-import { request } from "./authService1";
+import { request } from "./authService";
 
 const RESOURCE_BASE_URL = "/materials";
 

@@ -1,5 +1,5 @@
 
-import { request } from "./authService1";
+import { request } from "./authService";
 
 const subscriptionService = {
   // Available plans and current effective plan versions

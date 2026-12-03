@@ -59,6 +59,15 @@ function resolveUserRole(user) {
     return "INSTITUTE_ADMIN";
   }
 
+  // student
+
+  if(
+    user.platformRole == "USER" ||
+    user.platformRole == "STUDENT"
+  ){
+    return "STUDENT";
+  }
+
   return user.platformRole || "GUEST";
 }
 

@@ -1,5 +1,5 @@
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
   Plus,
   RefreshCw,
@@ -97,6 +97,7 @@ export default function AnswerKeyManager({ question, section }) {
 
   const [answerKey, setAnswerKey] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -112,6 +113,7 @@ export default function AnswerKeyManager({ question, section }) {
       setAnswerKey(null);
       setError("");
       setLoading(false);
+      setHasLoaded(true);
       return;
     }
 
@@ -129,7 +131,11 @@ export default function AnswerKeyManager({ question, section }) {
       } else {
         setAnswerKey(null);
       }
+
+      setHasLoaded(true);
     } catch (err) {
+      setHasLoaded(true);
+
       if (err?.response?.status === 404) {
         setAnswerKey(null);
       } else {
@@ -139,10 +145,6 @@ export default function AnswerKeyManager({ question, section }) {
       setLoading(false);
     }
   }, [questionId, supportsAnswerKey]);
-
-  useEffect(() => {
-    loadAnswerKey();
-  }, [loadAnswerKey]);
 
   const updateForm = (field, value) => {
     setForm((previous) => ({
@@ -300,53 +302,71 @@ export default function AnswerKeyManager({ question, section }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={loadAnswerKey}
-            disabled={loading}
-            className="rounded-lg border border-[#DCE3F1] p-2 text-[#52658C] hover:bg-[#F5F7FF] disabled:opacity-50 dark:border-[#3B3441] dark:text-[#D8D0E2] dark:hover:bg-[#302B36]"
-            title="Refresh answer key"
-          >
-            <RefreshCw
-              size={15}
-              className={loading ? "animate-spin" : ""}
-            />
-          </button>
-
-          {answerKey ? (
+          {!hasLoaded ? (
+            <button
+              type="button"
+              onClick={loadAnswerKey}
+              disabled={loading}
+              className="flex items-center gap-2 rounded-lg bg-[#FF2454] px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+            >
+              {loading ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <KeyRound size={14} />
+              )}
+              {loading ? "Checking..." : "Check Answer Key"}
+            </button>
+          ) : (
             <>
               <button
                 type="button"
-                onClick={openEditModal}
-                className="flex items-center gap-2 rounded-lg border border-[#DCE3F1] px-3 py-2 text-xs font-bold text-[#52658C] hover:bg-[#F5F7FF] dark:border-[#3B3441] dark:text-[#D8D0E2] dark:hover:bg-[#302B36]"
+                onClick={loadAnswerKey}
+                disabled={loading}
+                className="rounded-lg border border-[#DCE3F1] p-2 text-[#52658C] disabled:opacity-50 dark:border-[#3B3441] dark:text-[#D8D0E2]"
+                title="Refresh answer key"
               >
-                <Edit3 size={14} />
-                Edit
+                <RefreshCw
+                  size={15}
+                  className={loading ? "animate-spin" : ""}
+                />
               </button>
 
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={deleting}
-                className="flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-950/30"
-              >
-                {deleting ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Trash2 size={14} />
-                )}
-                Delete
-              </button>
+              {answerKey ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={openEditModal}
+                    className="flex items-center gap-2 rounded-lg border border-[#DCE3F1] px-3 py-2 text-xs font-bold text-[#52658C] dark:border-[#3B3441] dark:text-[#D8D0E2]"
+                  >
+                    <Edit3 size={14} />
+                    Edit
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDelete}
+                    disabled={deleting}
+                    className="flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600 disabled:opacity-50"
+                  >
+                    {deleting ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Trash2 size={14} />
+                    )}
+                    Delete
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="flex items-center gap-2 rounded-lg bg-[#FF2454] px-3 py-2 text-xs font-bold text-white"
+                >
+                  <Plus size={15} />
+                  Add Answer Key
+                </button>
+              )}
             </>
-          ) : (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="flex items-center gap-2 rounded-lg bg-[#FF2454] px-3 py-2 text-xs font-bold text-white hover:bg-[#E91E4D]"
-            >
-              <Plus size={15} />
-              Add Answer Key
-            </button>
           )}
         </div>
       </div>
@@ -365,7 +385,11 @@ export default function AnswerKeyManager({ question, section }) {
         </div>
       )}
 
-      {loading ? (
+      {!hasLoaded && !loading ? (
+        <p className="mt-4 text-xs text-[#8A9ABB] dark:text-[#91899B]">
+          Click "Check Answer Key" to load this question's answer key.
+        </p>
+      ) : loading ? (
         <p className="mt-4 flex items-center gap-2 text-xs text-[#7183A7]">
           <Loader2 size={15} className="animate-spin" />
           Loading answer key...
