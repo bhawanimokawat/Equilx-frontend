@@ -94,7 +94,7 @@ const attemptService = {
       .then(unwrap);
   },
 
-  
+
   createSpeakingSubmission: (attemptId, payload) => {
     requireId(attemptId, "Attempt ID");
 
@@ -122,6 +122,23 @@ const attemptService = {
       formData.append("durationSeconds", String(durationSeconds));
     }
 
+
+    const uploadedFile = formData.get("recording");
+
+    console.log("[FRONTEND SPEAKING UPLOAD DEBUG]", {
+      isBlob: uploadedFile instanceof Blob,
+      isFile: uploadedFile instanceof File,
+      name: uploadedFile?.name,
+      type: uploadedFile?.type,
+      size: uploadedFile?.size,
+      formDataEntries: [...formData.entries()].map(([key, value]) => ({
+        key,
+        isBlob: value instanceof Blob,
+        name: value?.name,
+        type: value?.type,
+        size: value?.size,
+      })),
+    });
     return api
       .post(
         `/speaking/submissions/${encode(submissionId)}/recordings`,

@@ -15,6 +15,7 @@ const REFRESHABLE_AUTH_PATHS = ["/auth/me", "/auth/change-password"];
 export class ApiError extends Error {
   constructor(message, { status = 0, code = null, details = null } = {}) {
     super(message);
+
     this.name = "ApiError";
     this.status = status;
     this.code = code;
@@ -42,9 +43,8 @@ export const setSessionExpiredHandler = (handler) => {
 
 const api = axios.create({
   baseURL: API_BASE_URL,
-  withCredentials: true, // sends the HTTP-only refresh cookie
+  withCredentials: true,
   timeout: REQUEST_TIMEOUT_MS,
-  headers: { "Content-Type": "application/json" },
 });
 
 // A plain client without interceptors, used only for refresh.
