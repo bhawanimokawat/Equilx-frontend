@@ -1086,61 +1086,287 @@ function AnswerReview({ review, loading, error }) {
 // AI FEEDBACK COMPONENTS
 // =====================================================
 
-function CriterionCard({ name, band, feedback }) {
+// =====================================================
+// AI FEEDBACK COMPONENTS  (writing + speaking)
+// =====================================================
+
+// ---------- parsing: turns ANY backend shape into one clean object ----------
+
+const parseJson = (value) => {
+  if (value && typeof value === "object") return value;
+  if (typeof value !== "string") return null;
+
+  const text = value
+    .trim()
+    .replace(/^```(?:json)?/i, "")
+    .replace(/```$/, "")
+    .trim();
+
+  if (!text.startsWith("{")) return null;
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+const plain = (v) =>
+  typeof v === "string"
+    ? v
+    : v && typeof v === "object"
+      ? Object.values(v).filter((x) => typeof x === "string").join(" — ")
+      : String(v ?? "");
+
+const toList = (v) =>
+  Array.isArray(v)
+    ? v.map(plain).filter(Boolean)
+    : typeof v === "string" && v
+      ? [v]
+      : [];
+
+const countWords = (text) =>
+  String(text || "").trim().split(/\s+/).filter(Boolean).length;
+
+const BAND_FIELDS = [
+  ["Task Achievement", "taskAchievementBand"],
+  ["Task Response", "taskResponseBand"],
+  ["Coherence and Cohesion", "coherenceBand"],
+  ["Fluency and Coherence", "fluencyBand"],
+  ["Lexical Resource", "lexicalBand"],
+  ["Grammatical Range and Accuracy", "grammarBand"],
+  ["Pronunciation", "pronunciationBand"],
+];
+
+const normalizeCriteria = (data) => {
+  const raw = data.criteria || data.criteriaScores;
+
+  if (Array.isArray(raw)) {
+    return raw.map((i) => [
+      i?.name || i?.criterion || "Criterion",
+      { band: i?.band ?? i?.score, feedback: plain(i?.feedback || i?.comment) },
+    ]);
+  }
+
+  if (raw && typeof raw === "object") {
+    return Object.entries(raw).map(([name, v]) =>
+      v && typeof v === "object"
+        ? [name, { band: v.band ?? v.score, feedback: plain(v.feedback || v.comment) }]
+        : [name, { band: v }]
+    );
+  }
+
+  return BAND_FIELDS.filter(([, f]) => data[f] != null).map(([name, f]) => [
+    name,
+    { band: data[f], feedback: plain(data[f.replace("Band", "Feedback")]) },
+  ]);
+};
+
+const normalizeEvaluation = (evaluation, submission) => {
+  const fb = parseJson(evaluation?.feedback);
+  const data = { ...(evaluation || {}), ...(fb || {}) };
+  const criteria = normalizeCriteria(data);
+
+  const names = criteria.map(([n]) => n.toLowerCase()).join(" ");
+  const part = data.partNumber ?? submission?.partNumber;
+  const isSpeaking = /fluency|pronunciation/.test(names) || part != null;
+
+  const overall = Number(data.overallBand);
+  const band =
+    Number.isFinite(overall) && overall > 0
+      ? overall
+      : getCriterionAverage(Object.fromEntries(criteria));
+
+  const summary = fb
+    ? plain(data.summary || data.overallFeedback)
+    : typeof evaluation?.feedback === "string"
+      ? evaluation.feedback
+      : plain(data.summary || data.overallFeedback);
+
+  return {
+    isSpeaking,
+    criteria,
+    band,
+    summary,
+    task: data.taskNumber ?? submission?.taskNumber,
+    part,
+    official: data.isOfficialIELTSResult === true,
+    question: submission?.question || submission?.prompt || data.question || "",
+    audioUrl:
+      submission?.audioUrl || submission?.recordingUrl || submission?.audio?.url || data.audioUrl || "",
+    original: isSpeaking
+      ? submission?.transcript || data.transcript || ""
+      : submission?.responseText || data.responseText || data.originalResponse || "",
+    improved: plain(data.improvedResponse || data.improvedResponseText || data.improvedAnswer),
+    strengths: toList(data.strengths),
+    improvements: toList(data.improvements),
+    corrections: Array.isArray(data.sentenceCorrections) ? data.sentenceCorrections : [],
+    imageDescription: plain(data.imageDescription || data.visualDescription),
+  };
+};
+
+// Finds the evaluations for "Writing" or "Speaking" in whatever shape the API returns.
+const collectItems = (feedback, section) => {
+  if (!feedback || typeof feedback !== "object") return [];
+
+  const key = section.toLowerCase();
+  const out = [];
+
+  const pick = (s) =>
+    (s?.evaluations || []).find((e) => e?.isFinal) ||
+    s?.evaluations?.[0] ||
+    s?.evaluation ||
+    (s?.criteria || s?.feedback ? s : null);
+
+  const add = (list) => list.forEach((s) => out.push({ submission: s, evaluation: pick(s) }));
+
+  const direct = feedback[key] ?? feedback[`${key}Submissions`] ?? feedback[`${key}Feedback`];
+
+  if (Array.isArray(direct)) add(direct);
+  else if (Array.isArray(direct?.submissions)) add(direct.submissions);
+  else if (direct && typeof direct === "object") {
+    out.push({
+      submission: direct.submission || null,
+      evaluation: direct.evaluation || direct,
+    });
+  }
+
+  if (!out.length && Array.isArray(feedback.submissions)) {
+    add(
+      feedback.submissions.filter((s) => {
+        const tag = String(s?.section || s?.module || s?.skill || s?.type || "").toUpperCase();
+        if (tag) return tag.includes(section.toUpperCase());
+        return section === "Writing"
+          ? s?.taskNumber != null || s?.responseText
+          : s?.partNumber != null || s?.transcript || s?.audioUrl;
+      })
+    );
+  }
+
+  // A single evaluation object at the top level.
+  if (!out.length) {
+    const single = feedback.evaluation || feedback.data || feedback;
+
+    if (
+      single?.criteria ||
+      single?.strengths ||
+      single?.improvements ||
+      single?.improvedResponse ||
+      single?.sentenceCorrections
+    ) {
+      out.push({ submission: feedback.submission || null, evaluation: single, direct: true });
+    }
+  }
+
+  return out;
+};
+
+// ---------- small helpers ----------
+
+const STOP_WORDS = new Set([
+  "about", "after", "again", "also", "because", "before", "between", "could",
+  "during", "their", "there", "these", "they", "this", "those", "through",
+  "were", "what", "when", "where", "which", "while", "with", "would", "chart",
+  "table", "graph", "shows", "think", "really",
+]);
+
+const findRepeatedWords = (text) => {
+  const counts = {};
+
+  String(text || "")
+    .toLowerCase()
+    .match(/[a-z']+/g)
+    ?.forEach((w) => {
+      if (w.length < 5 || STOP_WORDS.has(w)) return;
+      counts[w] = (counts[w] || 0) + 1;
+    });
+
+  return Object.entries(counts)
+    .filter(([, c]) => c >= 3)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8);
+};
+
+const getBandTone = (value) => {
+  const band = Number(value);
+
+  if (!Number.isFinite(band) || band <= 0) {
+    return { label: "Not scored", text: "text-[#716A7B] dark:text-[#C6C0CD]", chip: "bg-[#F4F3F7] dark:bg-[#292530]", bar: "#898394" };
+  }
+  if (band >= 7) {
+    return { label: "Strong", text: "text-[#008A60] dark:text-[#7FE0BC]", chip: "bg-[#DDF8EE] dark:bg-[#183A31]", bar: "#00A879" };
+  }
+  if (band >= 6) {
+    return { label: "Good", text: "text-[#2466C2] dark:text-[#8DB8FF]", chip: "bg-[#E5F0FF] dark:bg-[#1F2D44]", bar: "#2784FF" };
+  }
+  if (band >= 5) {
+    return { label: "Needs work", text: "text-[#B7791F] dark:text-[#F2C27A]", chip: "bg-[#FFF4E5] dark:bg-[#443323]", bar: "#E9A23B" };
+  }
+  return { label: "Priority", text: "text-[#E11D48] dark:text-[#FF9BAF]", chip: "bg-[#FFE8EE] dark:bg-[#4A2230]", bar: "#FF456C" };
+};
+
+// ---------- UI pieces ----------
+
+function CriteriaRow({ name, band, feedback, isFocus }) {
   const score = Number(band);
+  const valid = Number.isFinite(score);
+  const tone = getBandTone(score);
 
   return (
     <div className={`rounded-xl border p-4 ${BORDER}`}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className={`text-xs font-extrabold ${TEXT_MAIN}`}>
-            {getCriterionLabel(name)}
-          </p>
-          <p className={`mt-1 text-[11px] leading-5 ${TEXT_MUTED}`}>
-            {feedback || "No criterion feedback provided."}
-          </p>
-        </div>
-
-        <span
-          className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-[#FFF0F3] text-base font-black text-[#FF456C] dark:bg-[#38202B]"
-        >
-          {Number.isFinite(score) ? score.toFixed(1) : "—"}
+      <div className="flex items-center gap-3">
+        <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-lg font-black ${tone.chip} ${tone.text}`}>
+          {valid ? score.toFixed(1) : "—"}
         </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className={`text-sm font-extrabold ${TEXT_MAIN}`}>{getCriterionLabel(name)}</p>
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${tone.chip} ${tone.text}`}>
+              {tone.label}
+            </span>
+            {isFocus && (
+              <span className="rounded-full bg-[#FFF0F3] px-2 py-0.5 text-[10px] font-extrabold text-[#FF456C] dark:bg-[#38202B]">
+                Work on this first
+              </span>
+            )}
+          </div>
+
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#EEEDF2] dark:bg-[#393440]">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{ width: `${valid ? Math.min((score / 9) * 100, 100) : 0}%`, backgroundColor: tone.bar }}
+            />
+          </div>
+        </div>
       </div>
+
+      {feedback && <p className={`mt-3 text-xs leading-6 ${TEXT_SOFT}`}>{feedback}</p>}
     </div>
   );
 }
 
-function FeedbackList({ title, items, type }) {
-  if (!Array.isArray(items) || !items.length) return null;
-
-  const isStrength = type === "strength";
+function PointList({ title, items, good }) {
+  if (!items.length) return null;
 
   return (
     <div className={`rounded-xl border p-4 ${BORDER}`}>
       <h4 className={`flex items-center gap-2 text-sm font-extrabold ${TEXT_MAIN}`}>
-        {isStrength ? (
-          <CheckCircle2 size={16} className="text-[#00A879]" />
-        ) : (
-          <Target size={16} className="text-[#FF456C]" />
-        )}
+        {good ? <CheckCircle2 size={16} className="text-[#00A879]" /> : <Target size={16} className="text-[#FF456C]" />}
         {title}
       </h4>
 
       <ul className="mt-3 space-y-3">
-        {items.map((item, index) => (
-          <li
-            key={`${title}-${index}`}
-            className="flex items-start gap-2.5"
-          >
+        {items.map((item, i) => (
+          <li key={i} className="flex items-start gap-2.5">
             <span
               className={`mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-black ${
-                isStrength
+                good
                   ? "bg-[#DDF8EE] text-[#008A60] dark:bg-[#183A31] dark:text-[#7FE0BC]"
                   : "bg-[#FFF0F3] text-[#FF456C] dark:bg-[#38202B]"
               }`}
             >
-              {index + 1}
+              {i + 1}
             </span>
             <p className={`text-xs leading-6 ${TEXT_SOFT}`}>{item}</p>
           </li>
@@ -1150,42 +1376,65 @@ function FeedbackList({ title, items, type }) {
   );
 }
 
-function ImprovedResponse({ response }) {
-  const [expanded, setExpanded] = useState(true);
+function TextBox({ title, text, good }) {
+  return (
+    <div className={`min-w-0 rounded-xl border p-4 ${BORDER} ${good ? "bg-[#F3FCF8] dark:bg-[#152B25]" : SURFACE}`}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className={`text-[11px] font-extrabold ${good ? "text-[#008A60] dark:text-[#7FE0BC]" : TEXT_MAIN}`}>{title}</p>
+        <p className={`text-[10px] font-semibold ${TEXT_MUTED}`}>{countWords(text)} words</p>
+      </div>
+      <p className={`whitespace-pre-wrap text-xs leading-7 ${TEXT_SOFT}`}>{text}</p>
+    </div>
+  );
+}
 
-  if (!response) return null;
+function ResponseCompare({ original, improved, originalLabel }) {
+  const both = Boolean(original && improved);
+  const [mode, setMode] = useState(both ? "compare" : original ? "original" : "improved");
+
+  if (!original && !improved) return null;
+
+  const modes = [
+    original && ["original", originalLabel],
+    improved && ["improved", "Improved answer"],
+    both && ["compare", "Side by side"],
+  ].filter(Boolean);
 
   return (
-    <div className={`overflow-hidden rounded-xl border ${BORDER}`}>
-      <button
-        type="button"
-        onClick={() => setExpanded((value) => !value)}
-        className="flex w-full items-center justify-between gap-3 p-4 text-left"
-      >
-        <span className={`flex items-center gap-2 text-sm font-extrabold ${TEXT_MAIN}`}>
-          <Sparkles size={16} className="text-[#FF456C]" />
-          Improved sample response
-        </span>
-        {expanded ? (
-          <ChevronUp size={17} className={TEXT_MUTED} />
-        ) : (
-          <ChevronDown size={17} className={TEXT_MUTED} />
-        )}
-      </button>
-
-      {expanded && (
-        <div className={`border-t px-4 py-4 ${BORDER}`}>
-          <div className={`whitespace-pre-wrap text-xs leading-7 ${TEXT_SOFT}`}>
-            {response}
+    <div>
+      <SectionTitle
+        title="Your answer and the improved version"
+        subtitle="Compare what you said or wrote with a stronger model answer."
+        action={
+          <div className={`flex rounded-xl border p-1 ${BORDER}`}>
+            {modes.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setMode(id)}
+                className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${mode === id ? "bg-[#FF456C] text-white" : TEXT_SOFT}`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
+        }
+      />
+
+      {mode === "original" && <TextBox title={originalLabel} text={original} />}
+      {mode === "improved" && <TextBox title="Improved answer" text={improved} good />}
+      {mode === "compare" && (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <TextBox title={originalLabel} text={original} />
+          <TextBox title="Improved answer" text={improved} good />
         </div>
       )}
     </div>
   );
 }
 
-function SentenceCorrections({ corrections }) {
-  if (!Array.isArray(corrections) || !corrections.length) return null;
+function Corrections({ items }) {
+  if (!items.length) return null;
 
   return (
     <div>
@@ -1195,32 +1444,19 @@ function SentenceCorrections({ corrections }) {
       </h4>
 
       <div className="space-y-3">
-        {corrections.map((item, index) => (
-          <div
-            key={`correction-${index}`}
-            className={`rounded-xl border p-4 ${BORDER}`}
-          >
-            <p className={`text-[10px] font-extrabold uppercase tracking-wider ${TEXT_MUTED}`}>
-              Original sentence
-            </p>
-
-            <p className="mt-2 rounded-lg bg-[#FFF0F3] p-3 text-xs leading-6 text-[#B93A56] dark:bg-[#38202B] dark:text-[#FFB0C0]">
+        {items.map((item, i) => (
+          <div key={i} className={`rounded-xl border p-4 ${BORDER}`}>
+            <p className="rounded-lg bg-[#FFF0F3] p-3 text-xs leading-6 text-[#B93A56] dark:bg-[#38202B] dark:text-[#FFB0C0]">
+              <span className="font-extrabold">Before: </span>
               {item?.original || "—"}
             </p>
-
-            <p className="mt-3 text-[10px] font-extrabold uppercase tracking-wider text-[#008A60]">
-              Improved sentence
-            </p>
-
             <p className="mt-2 rounded-lg bg-[#E5F9F1] p-3 text-xs leading-6 text-[#006B4A] dark:bg-[#183A31] dark:text-[#9DE8C9]">
+              <span className="font-extrabold">After: </span>
               {item?.corrected || "—"}
             </p>
-
             {item?.explanation && (
               <p className={`mt-3 text-xs leading-6 ${TEXT_MUTED}`}>
-                <span className={`font-extrabold ${TEXT_MAIN}`}>
-                  Why:
-                </span>{" "}
+                <span className={`font-extrabold ${TEXT_MAIN}`}>Why: </span>
                 {item.explanation}
               </p>
             )}
@@ -1231,255 +1467,144 @@ function SentenceCorrections({ corrections }) {
   );
 }
 
-function WritingEvaluation({ evaluation, submission }) {
-  const criteria = evaluation?.criteria || {};
-  const criterionEntries = Object.entries(criteria);
-  const estimatedBand = getCriterionAverage(criteria);
+// One component for both Writing and Speaking.
+function AiEvaluation({ data }) {
+  const tone = getBandTone(data.band);
+  const speaking = data.isSpeaking;
+  const repeated = useMemo(() => findRepeatedWords(data.original), [data.original]);
 
-  const isOfficial = evaluation?.isOfficialIELTSResult === true;
+  const lowest = useMemo(() => {
+    const scored = data.criteria
+      .map(([name, v]) => ({ name, band: Number(v?.band) }))
+      .filter((c) => Number.isFinite(c.band));
 
-  const response =
-    evaluation?.improvedResponse ||
-    evaluation?.improvedResponseText ||
-    null;
+    if (scored.length < 2) return null;
 
-  const strengths = evaluation?.strengths || [];
-  const improvements = evaluation?.improvements || [];
-  const corrections = evaluation?.sentenceCorrections || [];
+    const min = scored.reduce((a, b) => (b.band < a.band ? b : a));
+    return scored.every((c) => c.band === min.band) ? null : min.name;
+  }, [data.criteria]);
+
+  const title = speaking
+    ? `Speaking Part ${data.part ?? 1}`
+    : `Writing Task ${data.task ?? 1}`;
 
   return (
-    <div className="space-y-5">
-      {/* EVALUATION HEADER */}
-
+    <div className="space-y-6">
+      {/* SUMMARY */}
       <div className="rounded-2xl bg-[#FFF0F3] p-4 dark:bg-[#38202B] sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <p className="flex items-center gap-2 text-xs font-extrabold text-[#FF456C]">
               <Sparkles size={15} />
-              AI writing assessment
+              AI {speaking ? "speaking" : "writing"} assessment
             </p>
-
-            <p className={`mt-2 text-sm font-bold ${TEXT_MAIN}`}>
-              Writing Task {evaluation?.taskNumber || submission?.taskNumber || 1}
-            </p>
-
-            <p className={`mt-1 text-[11px] ${TEXT_MUTED}`}>
-              Based on the submitted writing response
-            </p>
+            <p className={`mt-2 text-lg font-black ${TEXT_MAIN}`}>{title}</p>
+            {data.original && (
+              <p className={`mt-1 text-[11px] ${TEXT_MUTED}`}>{countWords(data.original)} words</p>
+            )}
           </div>
 
-          <div className="text-center">
-            <p className="text-[10px] font-bold text-[#B93A56] dark:text-[#FFB0C0]">
-              AI estimated band
-            </p>
-            <p className="mt-1 text-4xl font-black text-[#FF456C]">
-              {estimatedBand !== null ? estimatedBand.toFixed(1) : "—"}
-            </p>
-            <p className="text-[10px] text-[#B93A56] dark:text-[#FFB0C0]">
-              Out of 9
-            </p>
+          <div className="flex items-center gap-3">
+            <div className="text-right">
+              <p className="text-[11px] font-bold text-[#B93A56] dark:text-[#FFB0C0]">Estimated band</p>
+              <p className={`text-[10px] font-bold ${tone.text}`}>{tone.label}</p>
+            </div>
+            <span className={`flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-3xl font-black dark:bg-[#211e27] ${tone.text}`}>
+              {data.band ? Number(data.band).toFixed(1) : "—"}
+            </span>
           </div>
         </div>
 
-        <div className="mt-4 rounded-xl border border-[#FFC7D2] bg-white/70 p-3 dark:border-[#71404D] dark:bg-[#211e27]/60">
-          <p className="text-[11px] font-bold text-[#B93A56] dark:text-[#FFB0C0]">
-            {isOfficial
-              ? "Official result"
-              : "AI-generated assessment — not an official IELTS result"}
-          </p>
-          <p className="mt-1 text-[10px] leading-5 text-[#9C5365] dark:text-[#DFA4B1]">
-            This score is an estimate calculated from the criterion bands
-            returned by the AI evaluation. It is not an official IELTS score.
-          </p>
-        </div>
+        <p className="mt-4 flex items-start gap-2 text-[10px] leading-5 text-[#9C5365] dark:text-[#DFA4B1]">
+          <AlertCircle size={13} className="mt-0.5 shrink-0" />
+          {data.official
+            ? "Official IELTS result."
+            : "AI estimate based on the criteria below. It is not an official IELTS score."}
+        </p>
       </div>
 
-      {/* CRITERIA */}
+      {data.question && (
+        <div className={`rounded-xl p-4 ${SURFACE}`}>
+          <p className={`text-[11px] font-extrabold ${TEXT_MAIN}`}>Question</p>
+          <p className={`mt-1 text-xs leading-6 ${TEXT_SOFT}`}>{data.question}</p>
+        </div>
+      )}
 
+      {speaking && data.audioUrl && (
+        <div className={`rounded-xl border p-4 ${BORDER}`}>
+          <p className={`mb-2 text-[11px] font-extrabold ${TEXT_MAIN}`}>Your recording</p>
+          <audio controls src={data.audioUrl} className="w-full" />
+        </div>
+      )}
+
+      {/* SCORE BREAKDOWN */}
       <div>
-        <SectionTitle
-          title="Assessment criteria"
-          subtitle="Your performance across the IELTS writing criteria."
-        />
+        <SectionTitle title="Score breakdown" subtitle="What each IELTS criterion says about your performance." />
 
-        {criterionEntries.length ? (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {criterionEntries.map(([name, item]) => (
-              <CriterionCard
-                key={name}
-                name={name}
-                band={item?.band}
-                feedback={item?.feedback}
-              />
+        {data.criteria.length ? (
+          <div className="space-y-3">
+            {data.criteria.map(([name, v]) => (
+              <CriteriaRow key={name} name={name} band={v?.band} feedback={v?.feedback} isFocus={name === lowest} />
             ))}
           </div>
         ) : (
-          <EmptyState
-            title="No criterion scores"
-            description="Criterion scores have not been returned for this evaluation."
-          />
+          <EmptyState title="No criterion scores" description="Criterion scores were not returned for this evaluation." />
         )}
       </div>
 
-      {/* STRENGTHS AND IMPROVEMENTS */}
-
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <FeedbackList
-          title="Your strengths"
-          items={strengths}
-          type="strength"
-        />
-        <FeedbackList
-          title="Areas to improve"
-          items={improvements}
-          type="improvement"
-        />
-      </div>
-
-      {/* IMPROVED RESPONSE */}
-
-      <ImprovedResponse response={response} />
-
-      {/* CORRECTIONS */}
-
-      <SentenceCorrections corrections={corrections} />
-
-      {/* SUBMITTED RESPONSE */}
-
-      {submission?.responseText && (
-        <details className={`overflow-hidden rounded-xl border ${BORDER}`}>
-          <summary className={`flex cursor-pointer items-center justify-between gap-3 p-4 text-xs font-extrabold ${TEXT_MAIN}`}>
-            <span className="flex items-center gap-2">
-              <FileText size={15} className="text-[#2784FF]" />
-              Your submitted response
-            </span>
-
-            <span className={`text-[10px] font-semibold ${TEXT_MUTED}`}>
-              {submission?.wordCount !== undefined
-                ? `${submission.wordCount} words`
-                : ""}
-            </span>
-          </summary>
-
-          <div className={`border-t p-4 ${BORDER}`}>
-            <p className={`whitespace-pre-wrap text-xs leading-7 ${TEXT_SOFT}`}>
-              {submission.responseText}
-            </p>
-          </div>
-        </details>
+      {data.summary && (
+        <div className={`rounded-xl border p-4 ${BORDER}`}>
+          <p className={`flex items-center gap-2 text-sm font-extrabold ${TEXT_MAIN}`}>
+            <MessageSquareText size={16} className="text-[#2784FF]" />
+            Overall feedback
+          </p>
+          <p className={`mt-2 whitespace-pre-wrap text-xs leading-6 ${TEXT_SOFT}`}>{data.summary}</p>
+        </div>
       )}
-    </div>
-  );
-}
 
-function LegacyEvaluationCard({ evaluation, submission, section, index }) {
-  const isWriting = section === "Writing";
+      {(data.strengths.length > 0 || data.improvements.length > 0) && (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <PointList title="What you did well" items={data.strengths} good />
+          <PointList title="How to improve" items={data.improvements} />
+        </div>
+      )}
 
-  const criteria = isWriting
-    ? [
-        ["Task Response", "taskResponseBand"],
-        ["Coherence & Cohesion", "coherenceBand"],
-        ["Lexical Resource", "lexicalBand"],
-        ["Grammar", "grammarBand"],
-      ]
-    : [
-        ["Fluency & Coherence", "fluencyBand"],
-        ["Lexical Resource", "lexicalBand"],
-        ["Grammar", "grammarBand"],
-        ["Pronunciation", "pronunciationBand"],
-      ];
-
-  return (
-    <div className={`rounded-xl border p-4 ${BORDER}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h4 className={`text-sm font-extrabold ${TEXT_MAIN}`}>
-            {isWriting
-              ? `Writing Task ${submission?.taskNumber || index + 1}`
-              : `Speaking Part ${submission?.partNumber || index + 1}`}
+      {repeated.length > 0 && (
+        <div className={`rounded-xl border p-4 ${BORDER}`}>
+          <h4 className={`flex items-center gap-2 text-sm font-extrabold ${TEXT_MAIN}`}>
+            <Lightbulb size={16} className="text-[#E9A23B]" />
+            Words you repeated
           </h4>
-          <p className={`mt-1 text-[10px] ${TEXT_MUTED}`}>
-            Evaluated:{" "}
-            {getDate(evaluation?.evaluatedAt || evaluation?.createdAt)}
-          </p>
-        </div>
-
-        <div className="text-right">
-          <p className={`text-[10px] ${TEXT_MUTED}`}>Overall band</p>
-          <p className="text-2xl font-black text-[#FF456C]">
-            {getEvaluationBand(evaluation, "overallBand")}
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        {criteria.map(([label, field]) => (
-          <div key={field} className={`rounded-lg p-3 ${SURFACE}`}>
-            <p className={`text-[10px] ${TEXT_MUTED}`}>{label}</p>
-            <p className={`mt-1 text-lg font-black ${TEXT_MAIN}`}>
-              {getEvaluationBand(evaluation, field)}
-            </p>
+          <p className={`mt-1 text-[11px] ${TEXT_MUTED}`}>Try synonyms to show a wider vocabulary.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {repeated.map(([word, count]) => (
+              <span key={word} className="rounded-lg bg-[#FFF4E5] px-3 py-1.5 text-xs font-bold text-[#B7791F] dark:bg-[#443323] dark:text-[#F2C27A]">
+                {word} ×{count}
+              </span>
+            ))}
           </div>
-        ))}
-      </div>
-
-      {evaluation?.feedback && (
-        <div className={`mt-4 rounded-lg border p-3 ${BORDER}`}>
-          <p className={`flex items-center gap-2 text-[11px] font-extrabold ${TEXT_MAIN}`}>
-            <MessageSquareText size={14} className="text-[#2784FF]" />
-            AI feedback
-          </p>
-          <p className={`mt-2 whitespace-pre-wrap text-xs leading-6 ${TEXT_SOFT}`}>
-            {typeof evaluation.feedback === "string"
-              ? evaluation.feedback
-              : displayAnswer(evaluation.feedback)}
-          </p>
         </div>
       )}
 
-      {evaluation?.transcriptHighlights && (
-        <div className={`mt-3 rounded-lg p-3 ${SURFACE}`}>
-          <p className={`text-[11px] font-extrabold ${TEXT_MAIN}`}>
-            Transcript highlights
-          </p>
-          <p className={`mt-2 whitespace-pre-wrap text-xs leading-5 ${TEXT_SOFT}`}>
-            {displayAnswer(evaluation.transcriptHighlights)}
-          </p>
-        </div>
-      )}
+      <ResponseCompare
+        original={data.original}
+        improved={data.improved}
+        originalLabel={speaking ? "Your transcript" : "Your answer"}
+      />
 
-      {isWriting && submission?.responseText && (
-        <details className={`mt-3 rounded-lg border p-3 ${BORDER}`}>
-          <summary className={`cursor-pointer text-[11px] font-extrabold ${TEXT_MAIN}`}>
-            Your submitted response
-            {submission?.wordCount !== undefined &&
-              ` (${submission.wordCount} words)`}
+      <Corrections items={data.corrections} />
+
+      {data.imageDescription && (
+        <details className={`overflow-hidden rounded-xl border ${BORDER}`}>
+          <summary className={`flex cursor-pointer items-center gap-2 p-4 text-xs font-extrabold ${TEXT_MAIN}`}>
+            <FileText size={15} className="text-[#2784FF]" />
+            How the AI read the chart or image
           </summary>
-          <div className={`mt-2 max-h-52 overflow-y-auto whitespace-pre-wrap text-xs leading-6 ${TEXT_SOFT}`}>
-            {submission.responseText}
-          </div>
+          <p className={`whitespace-pre-wrap border-t p-4 text-xs leading-6 ${BORDER} ${TEXT_SOFT}`}>
+            {data.imageDescription}
+          </p>
         </details>
       )}
-
-      {!isWriting && submission?.transcript && (
-        <details className={`mt-3 rounded-lg border p-3 ${BORDER}`}>
-          <summary className={`cursor-pointer text-[11px] font-extrabold ${TEXT_MAIN}`}>
-            Transcript
-          </summary>
-          <div className={`mt-2 max-h-52 overflow-y-auto whitespace-pre-wrap text-xs leading-6 ${TEXT_SOFT}`}>
-            {submission.transcript}
-          </div>
-        </details>
-      )}
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <StatusBadge status={evaluation?.status || "COMPLETED"} />
-        {evaluation?.isFinal && (
-          <span className="rounded-full bg-[#DDF8EE] px-2.5 py-1 text-[10px] font-extrabold text-[#008A60] dark:bg-[#183A31] dark:text-[#7FE0BC]">
-            Final evaluation
-          </span>
-        )}
-      </div>
     </div>
   );
 }
@@ -1488,70 +1613,49 @@ function FeedbackSection({ feedback, loading, error, section }) {
   if (loading) return <LoadingState text="Loading feedback..." />;
   if (error) return <ErrorBox message={error} />;
 
-  // Actual single-object Writing AI response.
-  const directEvaluation =
-    section === "Writing" ? getDirectEvaluation(feedback) : null;
+  const items = collectItems(feedback, section)
+    .map((item) => ({
+      ...item,
+      data: item.evaluation ? normalizeEvaluation(item.evaluation, item.submission) : null,
+    }))
+    // A single top-level evaluation belongs to Writing or Speaking, not both.
+    .filter((item) => !item.direct || item.data?.isSpeaking === (section === "Speaking"));
 
-  if (directEvaluation) {
-    return (
-      <WritingEvaluation
-        evaluation={directEvaluation}
-        submission={feedback?.submission || null}
-      />
-    );
-  }
-
-  // Backward-compatible submissions/evaluations response.
-  const submissions = getFeedbackSubmissions(feedback, section);
-
-  if (!submissions.length) {
+  if (!items.length) {
     return (
       <EmptyState
         title={`No ${section.toLowerCase()} submission`}
-        description="Submitted responses and their AI evaluation will appear here."
+        description="Your response and its AI evaluation will appear here."
       />
     );
   }
 
   return (
-    <div className="space-y-4">
-      {submissions.map((submission, index) => {
-        const evaluation = getEvaluationForSubmission(submission);
-
-        if (!evaluation) {
-          return (
-            <div
-              key={submission?.id || index}
-              className={`rounded-xl border p-4 ${BORDER}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <p className={`text-sm font-extrabold ${TEXT_MAIN}`}>
-                  {section === "Writing"
-                    ? `Writing Task ${submission?.taskNumber || index + 1}`
-                    : `Speaking Part ${submission?.partNumber || index + 1}`}
-                </p>
-                <StatusBadge status="PENDING" />
-              </div>
-              <p className={`mt-2 text-xs ${TEXT_MUTED}`}>
-                Your submission is saved. Its evaluation is not ready yet.
+    <div className="space-y-8">
+      {items.map((item, index) =>
+        item.data ? (
+          <AiEvaluation key={item.submission?.id || index} data={item.data} />
+        ) : (
+          <div key={item.submission?.id || index} className={`rounded-xl border p-4 ${BORDER}`}>
+            <div className="flex items-center justify-between gap-2">
+              <p className={`text-sm font-extrabold ${TEXT_MAIN}`}>
+                {section === "Writing"
+                  ? `Writing Task ${item.submission?.taskNumber || index + 1}`
+                  : `Speaking Part ${item.submission?.partNumber || index + 1}`}
               </p>
+              <StatusBadge status="PENDING" />
             </div>
-          );
-        }
-
-        return (
-          <LegacyEvaluationCard
-            key={submission?.id || index}
-            evaluation={evaluation}
-            submission={submission}
-            section={section}
-            index={index}
-          />
-        );
-      })}
+            <p className={`mt-2 text-xs ${TEXT_MUTED}`}>
+              Your submission is saved. Its evaluation is not ready yet.
+            </p>
+          </div>
+        )
+      )}
     </div>
   );
 }
+
+// ===== END OF AI FEEDBACK COMPONENTS =====
 
 // =====================================================
 // EVALUATION STATUS

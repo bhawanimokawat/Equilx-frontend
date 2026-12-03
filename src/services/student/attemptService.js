@@ -85,6 +85,16 @@ const attemptService = {
   // SPEAKING APIs
   // ======================================================
 
+
+  getSpeakingSubmissions: (attemptId) => {
+    requireId(attemptId, "Attempt ID");
+
+    return api
+      .get(`/speaking/attempts/${encode(attemptId)}/submissions`)
+      .then(unwrap);
+  },
+
+  
   createSpeakingSubmission: (attemptId, payload) => {
     requireId(attemptId, "Attempt ID");
 

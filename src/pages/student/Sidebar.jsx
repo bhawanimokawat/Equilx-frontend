@@ -1,14 +1,11 @@
 
-import React from "react";
+import React, { useContext } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   BookOpen,
   ClipboardList,
-  LibraryBig,
   ChartNoAxesCombined,
-  Brain,
-  Mic,
   MessageCircle,
   CreditCard,
   Settings,
@@ -16,32 +13,125 @@ import {
   ArrowRight,
   X,
   GraduationCap,
+  LibraryBig ,
 } from "lucide-react";
 
-const navigation = [
-  { label: "Dashboard", path: "/student/dashboard", icon: LayoutDashboard },
-  { label: "Practice", path: "/student/practice", icon: BookOpen },
-  { label: "Mock tests", path: "/student/mock-tests", icon: ClipboardList },
-  { label: "Study resources", path: "/student/study-resources", icon: LibraryBig },
-  { label: "My progress", path: "/student/progress", icon: ChartNoAxesCombined },
-  { label: "AI feedback", path: "/student/ai-feedback", icon: Brain },
-  { label: "Live speaking", path: "/student/live-speaking", icon: Mic },
-  { label: "Chat", path: "/student/chat", icon: MessageCircle },
-  { label: "My plan", path: "/student/plan", icon: CreditCard },
-  { label: "Settings", path: "/student/settings", icon: Settings },
+import AuthContext from "../../context/AuthContext";
+
+// Institute student navigation
+const instituteNavigation = [
+  {
+    label: "Dashboard",
+    path: "/student/dashboard",
+    icon: LayoutDashboard,
+  },
+  {
+    label: "Practice",
+    path: "/student/practice",
+    icon: BookOpen,
+  },
+  {
+    label: "Mock tests",
+    path: "/student/mock-tests",
+    icon: ClipboardList,
+  },
+  {
+    label: "Assignments",
+    path: "/student/assignments",
+    icon: ClipboardList,
+  },
+  {
+    label: "My progress",
+    path: "/student/progress",
+    icon: ChartNoAxesCombined,
+  },
+
+  {
+    label: "Study resources",
+    path: "/student/study-resources",
+    icon: LibraryBig,
+  },
+  {
+    label: "Chat",
+    path: "/student/chat",
+    icon: MessageCircle,
+  },
+  {
+    label: "My plan",
+    path: "/student/plan",
+    icon: CreditCard,
+  },
+  {
+    label: "Settings",
+    path: "/student/settings",
+    icon: Settings,
+  },
+];
+
+// Individual student navigation
+const individualNavigation = [
+  {
+    label: "Dashboard",
+    path: "/student/dashboard",
+    icon: LayoutDashboard,
+  },
+  {
+    label: "Practice",
+    path: "/student/practice",
+    icon: BookOpen,
+  },
+  {
+    label: "Mock tests",
+    path: "/student/mock-tests",
+    icon: ClipboardList,
+  },
+
+  {
+    label: "My progress",
+    path: "/student/progress",
+    icon: ChartNoAxesCombined,
+  },
+  {
+    label: "Study resources",
+    path: "/student/study-resources",
+    icon: LibraryBig,
+  },
+  {
+    label: "My plan",
+    path: "/student/plan",
+    icon: CreditCard,
+  },
+  {
+    label: "Settings",
+    path: "/student/settings",
+    icon: Settings,
+  },
 ];
 
 export default function Sidebar({
   isOpen = false,
-  onClose = () => {},
+  onClose = () => { },
 }) {
   const navigate = useNavigate();
 
+  const { memberships = [] } = useContext(AuthContext);
+
+  // Detect active institute student membership
+  const isInstituteStudent = memberships.some(
+    (membership) =>
+      membership.role === "INSTITUTE_STUDENT" &&
+      membership.status === "ACTIVE"
+  );
+
+  // Select navigation based on student type
+  const navigation = isInstituteStudent
+    ? instituteNavigation
+    : individualNavigation;
+
   const linkClass = ({ isActive }) =>
-    `group relative flex min-h-[43px] items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-all duration-200 ${
-      isActive
-        ? "bg-gradient-to-r from-rose-50 to-pink-50 font-semibold text-[#FF2454] dark:from-[#3A2530] dark:to-[#302331]"
-        : "text-[#506995] hover:bg-[#F7F9FF] hover:text-[#10265F] dark:text-[#B0A5BD] dark:hover:bg-[#302A36] dark:hover:text-white"
+    `group relative flex min-h-[43px] items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-all duration-200 ${isActive
+      ? "bg-gradient-to-r from-rose-50 to-pink-50 font-semibold text-[#FF2454] dark:from-[#3A2530] dark:to-[#302331]"
+      : "text-[#506995] hover:bg-[#F7F9FF] hover:text-[#10265F] dark:text-[#B0A5BD] dark:hover:bg-[#302A36] dark:hover:text-white"
     }`;
 
   const goToDashboard = () => {
@@ -68,13 +158,11 @@ export default function Sidebar({
 
       {/* SIDEBAR */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex h-screen w-[260px] max-w-[85vw] flex-col overflow-hidden border-r border-[#E9EEFA] bg-white transition-[transform,background-color,border-color] duration-300 dark:border-[#3B3441] dark:bg-[#211E27] ${
-          isOpen ? "translate-x-0" : "-translate-x-full"
-        } lg:translate-x-0`}
+        className={`fixed inset-y-0 left-0 z-50 flex h-screen w-[260px] max-w-[85vw] flex-col overflow-hidden border-r border-[#E9EEFA] bg-white transition-[transform,background-color,border-color] duration-300 dark:border-[#3B3441] dark:bg-[#211E27] ${isOpen ? "translate-x-0" : "-translate-x-full"
+          } lg:translate-x-0`}
       >
         {/* BRAND */}
         <div className="flex h-[72px] shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-[#3B3441]">
-
           <button
             type="button"
             onClick={goToDashboard}
@@ -107,9 +195,8 @@ export default function Sidebar({
           </button>
         </div>
 
-        {/* NAVIGATION */}
+        {/* ROLE-BASED NAVIGATION */}
         <nav className="min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-3">
-
           {navigation.map(({ label, path, icon: Icon }) => (
             <NavLink
               key={path}
@@ -137,16 +224,12 @@ export default function Sidebar({
               )}
             </NavLink>
           ))}
-
         </nav>
 
         {/* FREE PLAN CARD */}
         <div className="shrink-0 border-t border-slate-100 bg-white p-4 transition-colors duration-300 dark:border-[#3B3441] dark:bg-[#211E27]">
-
           <div className="rounded-2xl border border-pink-100 bg-gradient-to-br from-rose-50 via-pink-50 to-purple-50 p-4 dark:border-[#514052] dark:from-[#352630] dark:via-[#302633] dark:to-[#29243A]">
-
             <div className="flex items-center gap-3">
-
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-500 dark:bg-orange-500/15 dark:text-orange-300">
                 <Crown size={22} fill="currentColor" />
               </div>
@@ -160,7 +243,6 @@ export default function Sidebar({
                   Your current subscription
                 </p>
               </div>
-
             </div>
 
             <div className="mt-4 space-y-2.5 text-[11px] text-[#6B7FA8] dark:text-[#B0A5BD]">
@@ -176,7 +258,6 @@ export default function Sidebar({
               Upgrade Plan
               <ArrowRight size={15} />
             </button>
-
           </div>
 
           {/* FOOTER */}
@@ -184,7 +265,6 @@ export default function Sidebar({
             <GraduationCap size={15} />
             <span>Equilx IELTS Student Portal</span>
           </div>
-
         </div>
       </aside>
     </>

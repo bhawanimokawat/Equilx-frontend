@@ -375,6 +375,7 @@ export default function ExamPage() {
     const recordingChunksRef = useRef([]);
     const recordingStartedAtRef = useRef(null);
     const recordingSubmissionRef = useRef({});
+    const recordingStatusRef = useRef({});
     const recordingPartRef = useRef(null);
     const recordingDurationRef = useRef(0);
 
@@ -527,6 +528,7 @@ export default function ExamPage() {
     // Load exam
     // ----------------------------------------------------------------
 
+
     const loadExam = useCallback(async () => {
         if (!attemptId) {
             setLoadError("Attempt ID is missing.");
@@ -555,6 +557,42 @@ export default function ExamPage() {
             }
 
             const loadedQuestions = normalizeQuestions(questionResponse);
+
+            // Restore existing Speaking submissions and recording status.
+            const hasSpeakingQuestions = loadedQuestions.some(
+                (question) =>
+                    getSectionFromQuestion(question) === "SPEAKING"
+            );
+
+            if (hasSpeakingQuestions) {
+                const speakingResponse =
+                    await attemptService.getSpeakingSubmissions(attemptId);
+
+                const speakingData = unwrapResponse(speakingResponse);
+
+                const speakingSubmissions = Array.isArray(speakingData)
+                    ? speakingData
+                    : speakingData?.items || [];
+
+                recordingSubmissionRef.current = {};
+                recordingStatusRef.current = {};
+
+                speakingSubmissions.forEach((submission) => {
+                    if (submission?.id && submission?.partNumber) {
+                        recordingSubmissionRef.current[submission.partNumber] =
+                            submission.id;
+
+                        recordingStatusRef.current[submission.partNumber] = {
+                            hasRecording: Boolean(
+                                submission.recordings?.some(
+                                    (recording) => recording?.id
+                                )
+                            ),
+                            consentStatus: submission.consentStatus,
+                        };
+                    }
+                });
+            }
 
             const answerData = answerResponse
                 ? unwrapResponse(answerResponse)
@@ -619,6 +657,7 @@ export default function ExamPage() {
             setLoading(false);
         }
     }, [attemptId]);
+
 
     useEffect(() => {
         mountedRef.current = true;
@@ -1109,6 +1148,12 @@ export default function ExamPage() {
 
             if (!mountedRef.current) return;
 
+            if (submissionId && recordingPartRef.current) {
+                recordingStatusRef.current[recordingPartRef.current] = {
+                    hasRecording: true,
+                    consentStatus: "GRANTED",
+                };
+            }
             setRecordingCompleted(true);
             setRecordingUploading(false);
             setRecordingError("");
@@ -1355,17 +1400,30 @@ export default function ExamPage() {
         return () => window.clearInterval(interval);
     }, [recordingActive]);
 
-    // Each speaking part has its own recording; reset the panel on part change.
+
+    // Restore the recording state for the currently selected Speaking part.
     useEffect(() => {
         if (recordingActive || recordingUploading) return;
 
-        setRecordingCompleted(false);
+        const partStatus =
+            recordingStatusRef.current[currentPartNumber];
+
+        setRecordingCompleted(
+            Boolean(partStatus?.hasRecording)
+        );
+
+        setRecordingConsent(
+            partStatus?.consentStatus === "GRANTED"
+        );
+
         setTranscriptionJob(null);
         setRecordingBlob(null);
         setRecordingSeconds(0);
         setRecordingError("");
+
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activePartKey]);
+    }, [activePartKey, currentPartNumber]);
+
 
     const completeSpeakingSubmission = useCallback(async () => {
         const submissionId =
@@ -1408,6 +1466,7 @@ export default function ExamPage() {
         recordingCompleted,
         recordingUploading,
     ]);
+
 
     // ----------------------------------------------------------------
     // Question rendering
