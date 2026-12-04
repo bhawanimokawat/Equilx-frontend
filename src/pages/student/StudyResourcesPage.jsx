@@ -11,8 +11,6 @@ import {
   Search,
   BookOpen,
   FileText,
-  Headphones,
-  Mic,
   PlayCircle,
   ArrowRight,
   Clock,
@@ -28,10 +26,12 @@ import {
   RefreshCw,
   ChevronLeft,
   ChevronRight,
+  Download,
+  Eye,
 } from "lucide-react";
 
 import StudentLayout from "./StudentLayout";
-import resourceService from "../../services/resourceService";
+import materialService from "../../services/student/materialService";
 
 // =====================================================
 // CONSTANTS
@@ -45,8 +45,6 @@ const categories = [
   { name: "Vocabulary", icon: BookOpen },
   { name: "Exam Strategies", icon: Target },
   { name: "Sample Essays", icon: FileText },
-  { name: "Video Lessons", icon: PlayCircle },
-  { name: "Audio Library", icon: Headphones },
 ];
 
 const resourceImages = [
@@ -56,9 +54,7 @@ const resourceImages = [
   "https://images.unsplash.com/photo-1517842645767-c639042777db?auto=format&fit=crop&w=800&q=85",
   "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=85",
   "https://images.unsplash.com/photo-1475721027785-f74eccf877e2?auto=format&fit=crop&w=800&q=85",
-  "https://images.unsplash.com/photo-1590602847861-f357a9332bbc?auto=format&fit=crop&w=800&q=85",
   "https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=800&q=85",
-  "https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=800&q=85",
 ];
 
 const HERO_IMAGE =
@@ -101,150 +97,70 @@ const getResponseData = (response) =>
 const getResourceList = (response) => {
   const data = getResponseData(response);
 
-  if (Array.isArray(data)) return data;
-
-  const list =
-    data?.materials ??
-    data?.resources ??
-    data?.items ??
-    data?.results ??
-    [];
-
-  return Array.isArray(list) ? list : [];
+  return Array.isArray(data?.materials)
+    ? data.materials
+    : [];
 };
 
 const getPagination = (response, currentPage) => {
   const data = getResponseData(response);
-  const pagination = data?.pagination ?? data?.meta ?? {};
-
-  const total = Number(
-    pagination.total ?? pagination.totalItems ?? 0
-  );
-
-  const limit = Number(pagination.limit ?? PAGE_LIMIT);
+  const pagination = data?.pagination ?? {};
 
   return {
-    page: Number(
-      pagination.page ?? pagination.currentPage ?? currentPage
-    ),
+    page: Number(pagination.page ?? currentPage),
     totalPages: Math.max(
       1,
-      Number(
-        pagination.totalPages ??
-          pagination.pages ??
-          (limit > 0 ? Math.ceil(total / limit) : 1)
-      )
+      Number(pagination.totalPages ?? 1)
     ),
-    total,
+    total: Number(pagination.total ?? 0),
   };
 };
 
-const getResourceId = (resource) =>
-  resource?.id ?? resource?._id ?? resource?.resourceId;
+const getResourceId = (resource) => resource?.id;
 
 const getResourceTitle = (resource) =>
-  resource?.title || resource?.name || "Untitled resource";
+  resource?.title || "Untitled resource";
 
 const getResourceDescription = (resource) =>
   resource?.description ||
-  resource?.summary ||
   "Open this resource to view its details.";
 
-const getResourceCategory = (resource) => {
-  const category = resource?.category;
-  return typeof category === "object"
-    ? category?.name || "General"
-    : category || "General";
-};
+const getResourceCategory = (resource) =>
+  resource?.category || "General";
 
 const getResourceImage = (resource, index = 0) =>
   resource?.imageUrl ||
-  resource?.image ||
-  resource?.thumbnail ||
-  resource?.thumbnailUrl ||
   resourceImages[index % resourceImages.length];
 
 const getResourceColor = (category = "") => {
   const value = String(category).toLowerCase();
 
-  if (
-    value.includes("vocabulary") ||
-    value.includes("speaking")
-  ) {
-    return "purple";
-  }
-
-  if (
-    value.includes("audio") ||
-    value.includes("grammar")
-  ) {
-    return "green";
-  }
-
-  if (
-    value.includes("essay") ||
-    value.includes("writing")
-  ) {
+  if (value.includes("vocabulary")) return "purple";
+  if (value.includes("grammar")) return "green";
+  if (value.includes("essay") || value.includes("writing")) {
     return "blue";
   }
 
   return "rose";
 };
 
-const getResourceCount = (resource) =>
-  resource?.count ??
-  resource?.lessonCount ??
-  resource?.totalLessons ??
-  resource?.totalItems ??
-  resource?.type ??
-  resource?.format ??
-  "Study material";
+const getResourceType = (resource) =>
+  resource?.type || "Study material";
 
 const getResourceDuration = (resource) =>
-  resource?.duration ??
-  resource?.estimatedDuration ??
-  resource?.readingTime ??
-  "—";
+  resource?.duration || "—";
 
 const getResourceLevel = (resource) =>
-  resource?.level || resource?.difficulty || "All levels";
+  resource?.level || "All levels";
 
 const getResourceUrl = (resource) =>
-  resource?.resourceUrl ||
-  resource?.contentUrl ||
-  resource?.fileUrl ||
-  resource?.downloadUrl ||
-  resource?.url ||
-  "";
+  resource?.resourceUrl || "";
 
-const getResourceIcon = (resource) => {
-  const category = getResourceCategory(resource).toLowerCase();
-  const type = String(resource?.type || "").toLowerCase();
-  const value = `${category} ${type}`;
-
-  if (
-    value.includes("audio") ||
-    value.includes("listening")
-  ) {
-    return Headphones;
-  }
-
-  if (value.includes("video")) return PlayCircle;
-  if (value.includes("speaking")) return Mic;
-
-  if (
-    value.includes("essay") ||
-    value.includes("writing")
-  ) {
-    return FileText;
-  }
-
-  if (value.includes("strategy")) return Target;
-
-  return BookOpen;
-};
+const hasPdf = (resource) =>
+  Boolean(resource?.fileKey || resource?.fileName);
 
 const getErrorMessage = (error, fallback) =>
+  error?.response?.data?.error?.message ||
   error?.response?.data?.message ||
   error?.message ||
   fallback;
@@ -267,7 +183,6 @@ function LoadingCard() {
   return (
     <div className="animate-pulse overflow-hidden rounded-2xl border border-[#E7ECF6] bg-white dark:border-[#49333D] dark:bg-[#211e27]">
       <div className="h-40 bg-[#EEF1F8] dark:bg-[#30232B]" />
-
       <div className="space-y-3 p-4">
         <div className="h-3 w-1/3 rounded bg-[#EEF1F8] dark:bg-[#30232B]" />
         <div className="h-4 w-4/5 rounded bg-[#EEF1F8] dark:bg-[#30232B]" />
@@ -394,11 +309,7 @@ function BookmarkButton({
         ) : (
           <Icon size={17} />
         )}
-        {busy
-          ? "Saving..."
-          : saved
-            ? "Saved"
-            : "Save resource"}
+        {busy ? "Saving..." : saved ? "Saved" : "Save resource"}
       </button>
     );
   }
@@ -408,9 +319,7 @@ function BookmarkButton({
       type="button"
       onClick={onClick}
       disabled={busy}
-      aria-label={
-        saved ? "Remove saved resource" : "Save resource"
-      }
+      aria-label={saved ? "Remove saved resource" : "Save resource"}
       aria-pressed={saved}
       className="shrink-0 text-[#71809D] transition hover:text-[#FF456C] disabled:cursor-wait disabled:opacity-60 dark:text-[#AFA2AE] dark:hover:text-[#FF8CA5]"
     >
@@ -441,30 +350,26 @@ export default function StudyResourcesPage() {
     useState("");
 
   const [resources, setResources] = useState([]);
-  const [savedResources, setSavedResources] =
-    useState([]);
+  const [savedResources, setSavedResources] = useState([]);
   const [savedIds, setSavedIds] = useState([]);
 
   const [selectedResource, setSelectedResource] =
     useState(null);
 
-  const [showSavedOnly, setShowSavedOnly] =
-    useState(false);
+  const [showSavedOnly, setShowSavedOnly] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [bookmarksLoading, setBookmarksLoading] =
     useState(true);
-  const [detailLoading, setDetailLoading] =
-    useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
 
   const [error, setError] = useState("");
-  const [bookmarkError, setBookmarkError] =
-    useState("");
-  const [detailError, setDetailError] =
-    useState("");
+  const [bookmarkError, setBookmarkError] = useState("");
+  const [detailError, setDetailError] = useState("");
+  const [pdfError, setPdfError] = useState("");
 
-  const [bookmarkBusyIds, setBookmarkBusyIds] =
-    useState([]);
+  const [bookmarkBusyIds, setBookmarkBusyIds] = useState([]);
+  const [pdfBusy, setPdfBusy] = useState("");
 
   const bookmarkBusyRef = useRef(new Set());
   const resourceRequestRef = useRef(0);
@@ -491,7 +396,7 @@ export default function StudyResourcesPage() {
   }, [search]);
 
   // ===================================================
-  // FETCH BOOKMARKS FROM DATABASE
+  // FETCH BOOKMARKS
   // ===================================================
 
   const fetchBookmarks = useCallback(async () => {
@@ -499,18 +404,12 @@ export default function StudyResourcesPage() {
       setBookmarksLoading(true);
       setBookmarkError("");
 
-      const response =
-        await resourceService.getBookmarks();
-
+      const response = await materialService.getBookmarks();
       const list = getResourceList(response);
 
       setSavedResources(list);
-
       setSavedIds(
-        list
-          .map(getResourceId)
-          .filter(Boolean)
-          .map(String)
+        list.map(getResourceId).filter(Boolean).map(String)
       );
 
       return list;
@@ -518,10 +417,7 @@ export default function StudyResourcesPage() {
       console.error("Bookmarks API error:", err);
 
       setBookmarkError(
-        getErrorMessage(
-          err,
-          "Unable to load saved resources."
-        )
+        getErrorMessage(err, "Unable to load saved resources.")
       );
 
       return null;
@@ -535,7 +431,7 @@ export default function StudyResourcesPage() {
   }, [fetchBookmarks]);
 
   // ===================================================
-  // FETCH MATERIALS FROM DATABASE
+  // FETCH MATERIALS
   // ===================================================
 
   const fetchResources = useCallback(async () => {
@@ -551,34 +447,29 @@ export default function StudyResourcesPage() {
           activeCategory === "All Resources"
             ? ""
             : activeCategory,
+        sort: "newest",
       };
 
-      const response =
-        await resourceService.getResources(
-          page,
-          PAGE_LIMIT,
-          filters
-        );
+      const response = await materialService.getMaterials(
+        page,
+        PAGE_LIMIT,
+        filters
+      );
 
-      if (requestId !== resourceRequestRef.current) {
-        return;
-      }
+      if (requestId !== resourceRequestRef.current) return;
 
       setResources(getResourceList(response));
       setPagination(getPagination(response, page));
     } catch (err) {
-      if (requestId !== resourceRequestRef.current) {
-        return;
-      }
+      if (requestId !== resourceRequestRef.current) return;
 
-      console.error("Study resources API error:", err);
-
+      console.error("Study materials API error:", err);
       setResources([]);
 
       setError(
         getErrorMessage(
           err,
-          "Something went wrong while loading study resources."
+          "Something went wrong while loading study materials."
         )
       );
     } finally {
@@ -597,13 +488,11 @@ export default function StudyResourcesPage() {
   }, [fetchResources]);
 
   // ===================================================
-  // FILTERS AND FEATURED RESOURCES
+  // FILTERED RESOURCES
   // ===================================================
 
   const filteredResources = useMemo(() => {
-    if (!showSavedOnly) {
-      return resources;
-    }
+    if (!showSavedOnly) return resources;
 
     const keyword = debouncedSearch.toLowerCase();
 
@@ -617,7 +506,7 @@ export default function StudyResourcesPage() {
         getResourceTitle(resource),
         getResourceDescription(resource),
         getResourceCategory(resource),
-        resource?.type || "",
+        getResourceType(resource),
       ]
         .join(" ")
         .toLowerCase();
@@ -636,10 +525,7 @@ export default function StudyResourcesPage() {
   ]);
 
   const featuredResources = useMemo(
-    () =>
-      resources.filter(
-        (resource) => resource?.featured === true
-      ),
+    () => resources.filter((resource) => resource?.featured === true),
     [resources]
   );
 
@@ -673,7 +559,7 @@ export default function StudyResourcesPage() {
   };
 
   // ===================================================
-  // REAL DATABASE BOOKMARK TOGGLE
+  // BOOKMARK TOGGLE
   // ===================================================
 
   const toggleSaved = async (resource) => {
@@ -683,30 +569,22 @@ export default function StudyResourcesPage() {
 
     const id = String(resourceId);
 
-    if (bookmarkBusyRef.current.has(id)) {
-      return;
-    }
+    if (bookmarkBusyRef.current.has(id)) return;
 
     bookmarkBusyRef.current.add(id);
 
-    setBookmarkBusyIds((previous) => [
-      ...previous,
-      id,
-    ]);
+    setBookmarkBusyIds((previous) => [...previous, id]);
+    setBookmarkError("");
 
     const wasSaved = savedIds.includes(id);
 
-    setBookmarkError("");
-
     try {
       if (wasSaved) {
-        await resourceService.removeBookmark(id);
+        await materialService.removeBookmark(id);
       } else {
-        await resourceService.addBookmark(id);
+        await materialService.addBookmark(id);
       }
 
-      // Update the visible bookmark immediately after
-      // the server confirms the write.
       setSavedIds((previous) =>
         wasSaved
           ? previous.filter((item) => item !== id)
@@ -718,27 +596,21 @@ export default function StudyResourcesPage() {
       setSavedResources((previous) =>
         wasSaved
           ? previous.filter(
-              (item) =>
-                String(getResourceId(item)) !== id
+              (item) => String(getResourceId(item)) !== id
             )
           : previous.some(
-                (item) =>
-                  String(getResourceId(item)) === id
+                (item) => String(getResourceId(item)) === id
               )
             ? previous
             : [...previous, resource]
       );
 
-      // Reconcile with the actual database records.
       await fetchBookmarks();
     } catch (err) {
       console.error("Bookmark update error:", err);
 
       setBookmarkError(
-        getErrorMessage(
-          err,
-          "Unable to update bookmark."
-        )
+        getErrorMessage(err, "Unable to update bookmark.")
       );
 
       await fetchBookmarks();
@@ -759,85 +631,69 @@ export default function StudyResourcesPage() {
     detailRequestRef.current += 1;
     setSelectedResource(null);
     setDetailError("");
+    setPdfError("");
     setDetailLoading(false);
   };
 
-  
-const openResource = async (resource) => {
-  console.log("EXPLORE BUTTON CLICKED:", resource);
+  const openResource = async (resource) => {
+    const resourceId = getResourceId(resource);
 
-  const resourceId = getResourceId(resource);
+    setSelectedResource(resource);
+    setDetailError("");
+    setPdfError("");
 
-  setSelectedResource(resource);
-  setDetailError("");
-
-  if (!resourceId) {
-    setDetailError("Resource ID is missing.");
-    return;
-  }
-
-  const requestId = ++detailRequestRef.current;
-
-  try {
-    setDetailLoading(true);
-
-    const response =
-      await resourceService.getResourceById(resourceId);
-
-    console.log("RESOURCE DETAIL API RESPONSE:", response);
-
-    if (requestId !== detailRequestRef.current) {
+    if (!resourceId) {
+      setDetailError("Material ID is missing.");
       return;
     }
 
-    const data = getResponseData(response);
+    const requestId = ++detailRequestRef.current;
 
-    const resourceDetail =
-      data?.material || data?.resource || data;
+    try {
+      setDetailLoading(true);
 
-    if (
-      resourceDetail &&
-      typeof resourceDetail === "object"
-    ) {
-      setSelectedResource((previous) => ({
-        ...previous,
-        ...resourceDetail,
-      }));
+      const response =
+        await materialService.getMaterialById(resourceId);
+
+      if (requestId !== detailRequestRef.current) return;
+
+      const data = getResponseData(response);
+      const material = data?.material;
+
+      if (material && typeof material === "object") {
+        setSelectedResource((previous) => ({
+          ...previous,
+          ...material,
+        }));
+      }
+    } catch (err) {
+      if (requestId !== detailRequestRef.current) return;
+
+      console.error("Material detail API error:", err);
+
+      setDetailError(
+        getErrorMessage(
+          err,
+          "Unable to load complete material details."
+        )
+      );
+    } finally {
+      if (requestId === detailRequestRef.current) {
+        setDetailLoading(false);
+      }
     }
-  } catch (err) {
-    if (requestId !== detailRequestRef.current) {
-      return;
-    }
-
-    console.error("Resource detail API error:", err);
-
-    setDetailError(
-      getErrorMessage(
-        err,
-        "Unable to load complete resource details."
-      )
-    );
-  } finally {
-    if (requestId === detailRequestRef.current) {
-      setDetailLoading(false);
-    }
-  }
-};
+  };
 
   // ===================================================
-  // OPEN RESOURCE CONTENT
+  // OPEN EXTERNAL RESOURCE
   // ===================================================
 
   const handleStartLearning = (resource) => {
     const resourceUrl = getResourceUrl(resource);
 
     if (resourceUrl) {
-      // Permit ordinary web links, not javascript: URLs.
       try {
-        const parsedUrl = new URL(
-          resourceUrl,
-          window.location.origin
-        );
+        const parsedUrl = new URL(resourceUrl);
 
         if (
           parsedUrl.protocol === "https:" ||
@@ -851,18 +707,9 @@ const openResource = async (resource) => {
           return;
         }
       } catch {
-        // Invalid URLs are not opened.
+        setDetailError("This resource has an invalid URL.");
+        return;
       }
-
-      setDetailError(
-        "This resource has an invalid content URL."
-      );
-      return;
-    }
-
-    if (resource?.route?.startsWith("/")) {
-      navigate(resource.route);
-      return;
     }
 
     if (resource?.content) {
@@ -875,9 +722,118 @@ const openResource = async (resource) => {
       return;
     }
 
+    if (hasPdf(resource)) {
+      setDetailError(
+        "Use the Preview PDF or Download PDF option below."
+      );
+      return;
+    }
+
     setDetailError(
-      "This material does not have a resource URL or content yet."
+      "This material does not have a resource URL, PDF, or text content."
     );
+  };
+
+  // ===================================================
+  // PDF PREVIEW
+  // ===================================================
+
+  const handlePreviewPdf = async (resource) => {
+    const materialId = getResourceId(resource);
+
+    if (!materialId) return;
+
+    let previewWindow = null;
+
+    try {
+      setPdfError("");
+      setPdfBusy("preview");
+
+      // Open a window synchronously to reduce popup blocking.
+      previewWindow = window.open("", "_blank");
+
+      const response = await materialService.previewPdf(materialId);
+
+      const pdfBlob = new Blob([response.data], {
+        type: "application/pdf",
+      });
+
+      const objectUrl = URL.createObjectURL(pdfBlob);
+
+      if (previewWindow) {
+        previewWindow.location.href = objectUrl;
+      } else {
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.click();
+      }
+
+      // Keep the URL alive while the browser PDF viewer is using it.
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+    } catch (err) {
+      if (previewWindow && !previewWindow.closed) {
+        previewWindow.close();
+      }
+
+      console.error("PDF preview error:", err);
+
+      setPdfError(
+        getErrorMessage(
+          err,
+          "Unable to preview this PDF."
+        )
+      );
+    } finally {
+      setPdfBusy("");
+    }
+  };
+
+  // ===================================================
+  // PDF DOWNLOAD
+  // ===================================================
+
+  const handleDownloadPdf = async (resource) => {
+    const materialId = getResourceId(resource);
+
+    if (!materialId) return;
+
+    try {
+      setPdfError("");
+      setPdfBusy("download");
+
+      const response = await materialService.downloadPdf(materialId);
+
+      const blob = new Blob([response.data], {
+        type: "application/pdf",
+      });
+
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      link.href = objectUrl;
+      link.download =
+        resource?.fileName ||
+        `${getResourceTitle(resource)}.pdf`;
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      URL.revokeObjectURL(objectUrl);
+    } catch (err) {
+      console.error("PDF download error:", err);
+
+      setPdfError(
+        getErrorMessage(
+          err,
+          "Unable to download this PDF. Download may not be allowed for this material."
+        )
+      );
+    } finally {
+      setPdfBusy("");
+    }
   };
 
   // ===================================================
@@ -888,9 +844,7 @@ const openResource = async (resource) => {
     <StudentLayout>
       <div className="mx-auto max-w-[1800px] space-y-5 text-[#10265F] dark:text-[#FFF8FA]">
 
-        {/* ============================================
-            HERO
-        ============================================ */}
+        {/* HERO */}
 
         <section className="relative grid min-h-[220px] overflow-hidden rounded-2xl border border-[#E7ECF6] bg-gradient-to-r from-white via-[#F5F7FF] to-[#FFF0F4] dark:border-[#49333D] dark:from-[#211B22] dark:via-[#292029] dark:to-[#30232B] lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="relative z-10 p-5 sm:p-7">
@@ -900,14 +854,11 @@ const openResource = async (resource) => {
 
             <h1 className="mt-3 text-3xl font-black leading-tight tracking-tight sm:text-5xl">
               Learn. Practise.{" "}
-              <span className="text-[#FF456C]">
-                Improve.
-              </span>
+              <span className="text-[#FF456C]">Improve.</span>
             </h1>
 
             <p className="mt-3 max-w-xl text-sm leading-6 text-[#506995] dark:text-[#C1B5C0] sm:text-base">
-              Access study materials to support your
-              IELTS preparation.
+              Access study materials to support your IELTS preparation.
             </p>
 
             <div className="mt-5 flex flex-wrap gap-4">
@@ -915,11 +866,8 @@ const openResource = async (resource) => {
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF0F3] text-[#FF456C] dark:bg-[#49232F]">
                   <BookOpen size={19} />
                 </span>
-
                 <div>
-                  <p className="text-xs font-extrabold">
-                    Learn concepts
-                  </p>
+                  <p className="text-xs font-extrabold">Learn concepts</p>
                   <p className="mt-1 text-[10px] text-[#71809D] dark:text-[#AFA2AE]">
                     Clear explanations
                   </p>
@@ -930,11 +878,8 @@ const openResource = async (resource) => {
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F1E8FF] text-[#873BFA] dark:bg-[#382747] dark:text-[#C59AFF]">
                   <GraduationCap size={19} />
                 </span>
-
                 <div>
-                  <p className="text-xs font-extrabold">
-                    Build skills
-                  </p>
+                  <p className="text-xs font-extrabold">Build skills</p>
                   <p className="mt-1 text-[10px] text-[#71809D] dark:text-[#AFA2AE]">
                     IELTS-focused content
                   </p>
@@ -950,37 +895,25 @@ const openResource = async (resource) => {
               loading="lazy"
               className="absolute inset-0 h-full w-full object-cover"
             />
-
             <div className="absolute inset-0 bg-gradient-to-r from-[#F5F7FF] via-[#F5F7FF]/15 to-transparent dark:from-[#211B22] dark:via-[#211B22]/30" />
-
             <div className="absolute bottom-4 right-4 rounded-xl border border-white bg-white/95 p-3 shadow-lg dark:border-[#49333D] dark:bg-[#211e27]/95">
-              <p className="text-xs font-extrabold">
-                Your learning library
-              </p>
+              <p className="text-xs font-extrabold">Your learning library</p>
               <p className="mt-1 text-[10px] text-[#71809D] dark:text-[#C1B5C0]">
-                Read, listen and practise
+                Read and download learning materials
               </p>
             </div>
           </div>
         </section>
 
-        {/* ============================================
-            BOOKMARK ERROR
-        ============================================ */}
+        {/* BOOKMARK ERROR */}
 
         {bookmarkError && (
           <div
             role="alert"
             className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
           >
-            <AlertCircle
-              size={18}
-              className="mt-0.5 shrink-0"
-            />
-            <span className="flex-1">
-              {bookmarkError}
-            </span>
-
+            <AlertCircle size={18} className="mt-0.5 shrink-0" />
+            <span className="flex-1">{bookmarkError}</span>
             <button
               type="button"
               onClick={fetchBookmarks}
@@ -991,9 +924,7 @@ const openResource = async (resource) => {
           </div>
         )}
 
-        {/* ============================================
-            SEARCH AND CATEGORIES
-        ============================================ */}
+        {/* SEARCH AND CATEGORIES */}
 
         <Panel className="space-y-4">
           <div className="relative">
@@ -1001,7 +932,6 @@ const openResource = async (resource) => {
               size={18}
               className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8A9ABB] dark:text-[#AFA2AE]"
             />
-
             <input
               type="search"
               value={search}
@@ -1017,16 +947,13 @@ const openResource = async (resource) => {
           <div className="flex flex-wrap items-center gap-2">
             {categories.map((category) => {
               const Icon = category.icon;
-              const active =
-                activeCategory === category.name;
+              const active = activeCategory === category.name;
 
               return (
                 <button
                   key={category.name}
                   type="button"
-                  onClick={() =>
-                    handleCategoryChange(category.name)
-                  }
+                  onClick={() => handleCategoryChange(category.name)}
                   className={`flex items-center gap-2 rounded-xl border px-3 py-3 text-xs font-bold transition ${
                     active
                       ? "border-[#FF456C] bg-[#FF456C] text-white shadow-sm"
@@ -1041,9 +968,7 @@ const openResource = async (resource) => {
           </div>
         </Panel>
 
-        {/* ============================================
-            FEATURED RESOURCES
-        ============================================ */}
+        {/* FEATURED RESOURCES */}
 
         {!showSavedOnly &&
           activeCategory === "All Resources" &&
@@ -1051,137 +976,102 @@ const openResource = async (resource) => {
           featuredResources.length > 0 && (
             <section>
               <div className="mb-4">
-                <h2 className="text-lg font-black">
-                  Featured resources
-                </h2>
+                <h2 className="text-lg font-black">Featured resources</h2>
                 <p className="mt-1 text-xs text-[#71809D] dark:text-[#AFA2AE]">
                   Start with these learning materials.
                 </p>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {featuredResources.map(
-                  (resource, index) => {
-                    const id = String(
-                      getResourceId(resource)
-                    );
-                    const saved = savedIds.includes(id);
-                    const busy =
-                      bookmarkBusyIds.includes(id);
-                    const category =
-                      getResourceCategory(resource);
-                    const color =
-                      getResourceColor(category);
-                    const styles = colorStyles[color];
+                {featuredResources.map((resource, index) => {
+                  const id = String(getResourceId(resource));
+                  const saved = savedIds.includes(id);
+                  const busy = bookmarkBusyIds.includes(id);
+                  const category = getResourceCategory(resource);
+                  const styles = colorStyles[getResourceColor(category)];
 
-                    return (
-                      <article
-                        key={id}
-                        className="group overflow-hidden rounded-2xl border border-[#E7ECF6] bg-white shadow-[0_3px_14px_rgba(16,38,95,0.035)] transition hover:-translate-y-1 hover:shadow-lg dark:border-[#49333D] dark:bg-[#211e27]"
-                      >
-                        <div className="relative h-40 overflow-hidden bg-[#F2F5FD] dark:bg-[#30232B]">
-                          <img
-                            src={getResourceImage(
-                              resource,
-                              index
-                            )}
-                            alt={getResourceTitle(
-                              resource
-                            )}
-                            loading="lazy"
-                            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                          />
+                  return (
+                    <article
+                      key={id}
+                      className="group overflow-hidden rounded-2xl border border-[#E7ECF6] bg-white shadow-[0_3px_14px_rgba(16,38,95,0.035)] transition hover:-translate-y-1 hover:shadow-lg dark:border-[#49333D] dark:bg-[#211e27]"
+                    >
+                      <div className="relative h-40 overflow-hidden bg-[#F2F5FD] dark:bg-[#30232B]">
+                        <img
+                          src={getResourceImage(resource, index)}
+                          alt={getResourceTitle(resource)}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                        />
 
-                          <div className="absolute left-3 top-3">
-                            <span
-                              className={`rounded-full px-3 py-1.5 text-[10px] font-extrabold ${styles.badge}`}
-                            >
-                              {category}
-                            </span>
-                          </div>
-
-                          <BookmarkButton
-                            variant="featured"
-                            saved={saved}
-                            busy={busy}
-                            onClick={() =>
-                              toggleSaved(resource)
-                            }
-                          />
+                        <div className="absolute left-3 top-3">
+                          <span className={`rounded-full px-3 py-1.5 text-[10px] font-extrabold ${styles.badge}`}>
+                            {category}
+                          </span>
                         </div>
 
-                        <div className="p-4">
-                          <h3 className="text-sm font-extrabold leading-5">
-                            {getResourceTitle(resource)}
-                          </h3>
+                        <BookmarkButton
+                          variant="featured"
+                          saved={saved}
+                          busy={busy}
+                          onClick={() => toggleSaved(resource)}
+                        />
+                      </div>
 
-                          <p className="mt-2 min-h-[40px] text-xs leading-5 text-[#71809D] dark:text-[#AFA2AE]">
-                            {getResourceDescription(
-                              resource
-                            )}
-                          </p>
+                      <div className="p-4">
+                        <h3 className="text-sm font-extrabold leading-5">
+                          {getResourceTitle(resource)}
+                        </h3>
 
-                          <div className="mt-3 flex items-center gap-2 text-[11px] text-[#71809D] dark:text-[#AFA2AE]">
-                            <FileText size={14} />
-                            {getResourceCount(resource)}
+                        <p className="mt-2 min-h-[40px] text-xs leading-5 text-[#71809D] dark:text-[#AFA2AE]">
+                          {getResourceDescription(resource)}
+                        </p>
 
-                            <span className="ml-auto flex items-center gap-1">
-                              <Clock size={13} />
-                              {getResourceDuration(
-                                resource
-                              )}
-                            </span>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openResource(resource)
-                            }
-                            className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-[#FF9BAF] bg-[#FFF7F9] py-2.5 text-xs font-bold text-[#FF456C] transition hover:bg-[#FF456C] hover:text-white dark:border-[#71404D] dark:bg-[#30232B] dark:text-[#FF8CA5] dark:hover:bg-[#FF456C] dark:hover:text-white"
-                          >
-                            Explore resource
-                            <ArrowRight size={14} />
-                          </button>
+                        <div className="mt-3 flex items-center gap-2 text-[11px] text-[#71809D] dark:text-[#AFA2AE]">
+                          <FileText size={14} />
+                          {getResourceType(resource)}
+                          <span className="ml-auto flex items-center gap-1">
+                            <Clock size={13} />
+                            {getResourceDuration(resource)}
+                          </span>
                         </div>
-                      </article>
-                    );
-                  }
-                )}
+
+                        <button
+                          type="button"
+                          onClick={() => openResource(resource)}
+                          className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-[#FF9BAF] bg-[#FFF7F9] py-2.5 text-xs font-bold text-[#FF456C] transition hover:bg-[#FF456C] hover:text-white dark:border-[#71404D] dark:bg-[#30232B] dark:text-[#FF8CA5] dark:hover:bg-[#FF456C] dark:hover:text-white"
+                        >
+                          Explore resource
+                          <ArrowRight size={14} />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </section>
           )}
 
-        {/* ============================================
-            RESOURCE LIBRARY AND SIDEBAR
-        ============================================ */}
+        {/* RESOURCE LIBRARY AND SIDEBAR */}
 
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
           <section className="min-w-0">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-black">
-                  {showSavedOnly
-                    ? "Saved resources"
-                    : "Browse resources"}
+                  {showSavedOnly ? "Saved resources" : "Browse resources"}
                 </h2>
-
                 <p className="mt-1 text-xs text-[#71809D] dark:text-[#AFA2AE]">
                   {displayedLoading
                     ? "Loading resources..."
                     : `${filteredResources.length} resources ${
-                        showSavedOnly
-                          ? "found"
-                          : "on this page"
+                        showSavedOnly ? "found" : "on this page"
                       }`}
                 </p>
               </div>
 
               <button
                 type="button"
-                onClick={() =>
-                  setShowSavedOnly((value) => !value)
-                }
+                onClick={() => setShowSavedOnly((value) => !value)}
                 className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
                   showSavedOnly
                     ? "border-[#FF456C] bg-[#FFF0F3] text-[#FF456C] dark:bg-[#49232F] dark:text-[#FF8CA5]"
@@ -1193,29 +1083,20 @@ const openResource = async (resource) => {
                 ) : (
                   <Bookmark size={15} />
                 )}
-
-                {showSavedOnly
-                  ? "Show all"
-                  : "Saved"}
+                {showSavedOnly ? "Show all" : "Saved"}
               </button>
             </div>
 
             {displayedError ? (
               <ErrorState
                 message={displayedError}
-                onRetry={
-                  showSavedOnly
-                    ? fetchBookmarks
-                    : fetchResources
-                }
+                onRetry={showSavedOnly ? fetchBookmarks : fetchResources}
               />
             ) : displayedLoading ? (
               <div className="grid gap-3 sm:grid-cols-2">
-                {Array.from({ length: 4 }).map(
-                  (_, index) => (
-                    <LoadingCard key={index} />
-                  )
-                )}
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <LoadingCard key={index} />
+                ))}
               </div>
             ) : filteredResources.length === 0 ? (
               <EmptyState
@@ -1226,161 +1107,106 @@ const openResource = async (resource) => {
             ) : (
               <>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  {filteredResources.map(
-                    (resource, index) => {
-                      const id = String(
-                        getResourceId(resource)
-                      );
+                  {filteredResources.map((resource, index) => {
+                    const id = String(getResourceId(resource));
+                    const category = getResourceCategory(resource);
+                    const styles = colorStyles[getResourceColor(category)];
+                    const saved = savedIds.includes(id);
+                    const busy = bookmarkBusyIds.includes(id);
 
-                      const category =
-                        getResourceCategory(resource);
+                    return (
+                      <article
+                        key={id}
+                        className="flex gap-3 rounded-2xl border border-[#E7ECF6] bg-white p-3 transition hover:border-[#FFB4C2] hover:shadow-md dark:border-[#49333D] dark:bg-[#211e27] dark:hover:border-[#71404D] sm:p-4"
+                      >
+                        <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-[#F2F5FD] dark:bg-[#30232B] sm:h-28 sm:w-28">
+                          <img
+                            src={getResourceImage(resource, index)}
+                            alt={getResourceTitle(resource)}
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
 
-                      const color =
-                        getResourceColor(category);
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className={`w-fit rounded-full px-2 py-1 text-[10px] font-bold ${styles.badge}`}>
+                              {category}
+                            </span>
 
-                      const styles =
-                        colorStyles[color];
-
-                      const Icon =
-                        getResourceIcon(resource);
-
-                      const saved =
-                        savedIds.includes(id);
-
-                      const busy =
-                        bookmarkBusyIds.includes(id);
-
-                      return (
-                        <article
-                          key={id}
-                          className="flex gap-3 rounded-2xl border border-[#E7ECF6] bg-white p-3 transition hover:border-[#FFB4C2] hover:shadow-md dark:border-[#49333D] dark:bg-[#211e27] dark:hover:border-[#71404D] sm:p-4"
-                        >
-                          <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-[#F2F5FD] dark:bg-[#30232B] sm:h-28 sm:w-28">
-                            <img
-                              src={getResourceImage(
-                                resource,
-                                index
-                              )}
-                              alt={getResourceTitle(
-                                resource
-                              )}
-                              loading="lazy"
-                              className="h-full w-full object-cover"
+                            <BookmarkButton
+                              saved={saved}
+                              busy={busy}
+                              onClick={() => toggleSaved(resource)}
                             />
                           </div>
 
-                          <div className="flex min-w-0 flex-1 flex-col">
-                            <div className="flex items-start justify-between gap-2">
-                              <span
-                                className={`w-fit rounded-full px-2 py-1 text-[10px] font-bold ${styles.badge}`}
-                              >
-                                {category}
-                              </span>
+                          <h3 className="mt-2 text-xs font-extrabold leading-5 sm:text-sm">
+                            {getResourceTitle(resource)}
+                          </h3>
 
-                              <BookmarkButton
-                                saved={saved}
-                                busy={busy}
-                                onClick={() =>
-                                  toggleSaved(resource)
-                                }
-                              />
-                            </div>
+                          <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-[#71809D] dark:text-[#AFA2AE]">
+                            {getResourceDescription(resource)}
+                          </p>
 
-                            <h3 className="mt-2 text-xs font-extrabold leading-5 sm:text-sm">
-                              {getResourceTitle(
-                                resource
-                              )}
-                            </h3>
+                          <div className="mt-auto flex items-center justify-between gap-2 pt-3">
+                            <span className="text-[10px] text-[#71809D] dark:text-[#AFA2AE]">
+                              {getResourceType(resource)}
+                            </span>
 
-                            <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-[#71809D] dark:text-[#AFA2AE]">
-                              {getResourceDescription(
-                                resource
-                              )}
-                            </p>
-
-                            <div className="mt-auto flex items-center justify-between gap-2 pt-3">
-                              <span className="flex items-center gap-1 text-[10px] text-[#71809D] dark:text-[#AFA2AE]">
-                                <Icon size={12} />
-                                {getResourceCount(
-                                  resource
-                                )}
-                              </span>
-
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openResource(resource)
-                                }
-                                className="flex items-center gap-1 text-[11px] font-bold text-[#FF456C] transition hover:text-[#E81745] dark:text-[#FF8CA5]"
-                              >
-                                Open
-                                <ArrowRight size={13} />
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => openResource(resource)}
+                              className="flex items-center gap-1 text-[11px] font-bold text-[#FF456C] transition hover:text-[#E81745] dark:text-[#FF8CA5]"
+                            >
+                              Open
+                              <ArrowRight size={13} />
+                            </button>
                           </div>
-                        </article>
-                      );
-                    }
-                  )}
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
 
                 {/* PAGINATION */}
 
-                {!showSavedOnly &&
-                  pagination.totalPages > 1 && (
-                    <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-xs text-[#71809D] dark:text-[#AFA2AE]">
-                        Page {pagination.page} of{" "}
-                        {pagination.totalPages}
-                      </p>
+                {!showSavedOnly && pagination.totalPages > 1 && (
+                  <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-[#71809D] dark:text-[#AFA2AE]">
+                      Page {pagination.page} of {pagination.totalPages}
+                    </p>
 
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={
-                            page <= 1 || loading
-                          }
-                          onClick={() =>
-                            setPage((current) =>
-                              Math.max(
-                                1,
-                                current - 1
-                              )
-                            )
-                          }
-                          className="flex items-center gap-1 rounded-lg border border-[#DCE4F3] px-3 py-2 text-xs font-bold transition hover:border-[#FF9BAF] disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#49333D]"
-                        >
-                          <ChevronLeft size={15} />
-                          Previous
-                        </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={page <= 1 || loading}
+                        onClick={() =>
+                          setPage((current) => Math.max(1, current - 1))
+                        }
+                        className="flex items-center gap-1 rounded-lg border border-[#DCE4F3] px-3 py-2 text-xs font-bold transition hover:border-[#FF9BAF] disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#49333D]"
+                      >
+                        <ChevronLeft size={15} />
+                        Previous
+                      </button>
 
-                        <button
-                          type="button"
-                          disabled={
-                            page >=
-                              pagination.totalPages ||
-                            loading
-                          }
-                          onClick={() =>
-                            setPage((current) =>
-                              current + 1
-                            )
-                          }
-                          className="flex items-center gap-1 rounded-lg bg-[#FF456C] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#E81745] disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          Next
-                          <ChevronRight size={15} />
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        disabled={page >= pagination.totalPages || loading}
+                        onClick={() => setPage((current) => current + 1)}
+                        className="flex items-center gap-1 rounded-lg bg-[#FF456C] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#E81745] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Next
+                        <ChevronRight size={15} />
+                      </button>
                     </div>
-                  )}
+                  </div>
+                )}
               </>
             )}
           </section>
 
-          {/* ==========================================
-              RIGHT SIDEBAR
-          ========================================== */}
+          {/* RIGHT SIDEBAR */}
 
           <aside className="space-y-4">
             <Panel>
@@ -1388,16 +1214,14 @@ const openResource = async (resource) => {
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF0F3] text-[#FF456C] dark:bg-[#49232F]">
                   <BookOpen size={19} />
                 </span>
-
                 <h3 className="text-sm font-extrabold">
                   Your resource library
                 </h3>
               </div>
 
               <p className="mt-3 text-xs leading-5 text-[#71809D] dark:text-[#C1B5C0]">
-                Browse the available learning materials
-                and save resources that you want to
-                revisit.
+                Browse the available learning materials and save resources
+                that you want to revisit.
               </p>
 
               <div className="mt-4 grid grid-cols-2 gap-3">
@@ -1412,9 +1236,7 @@ const openResource = async (resource) => {
 
                 <div className="rounded-xl bg-[#FFF0F3] p-3 dark:bg-[#49232F]">
                   <p className="text-xl font-black text-[#FF456C]">
-                    {bookmarksLoading
-                      ? "—"
-                      : savedIds.length}
+                    {bookmarksLoading ? "—" : savedIds.length}
                   </p>
                   <p className="mt-1 text-[10px] text-[#71809D] dark:text-[#AFA2AE]">
                     Saved resources
@@ -1428,15 +1250,13 @@ const openResource = async (resource) => {
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFE1E8] text-[#FF456C] dark:bg-[#49232F] dark:text-[#FF8CA5]">
                   <Target size={19} />
                 </span>
-
                 <h3 className="text-sm font-extrabold">
                   Explore by category
                 </h3>
               </div>
 
               <p className="mt-3 text-xs leading-5 text-[#71809D] dark:text-[#C1B5C0]">
-                Select a category to find the study
-                material you need.
+                Select a category to find the study material you need.
               </p>
 
               <div className="mt-3 space-y-1">
@@ -1447,11 +1267,7 @@ const openResource = async (resource) => {
                     <button
                       key={category.name}
                       type="button"
-                      onClick={() =>
-                        handleCategoryChange(
-                          category.name
-                        )
-                      }
+                      onClick={() => handleCategoryChange(category.name)}
                       className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition hover:bg-white dark:hover:bg-[#30232B]"
                     >
                       <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#FF456C] dark:bg-[#30232B]">
@@ -1482,8 +1298,7 @@ const openResource = async (resource) => {
               </h3>
 
               <p className="mt-2 text-xs leading-5 text-[#71809D] dark:text-[#C1B5C0]">
-                Small, regular practice sessions can
-                help you build confidence.
+                Small, regular practice sessions can help you build confidence.
               </p>
 
               <button
@@ -1503,17 +1318,13 @@ const openResource = async (resource) => {
         </p>
       </div>
 
-      {/* ============================================
-          RESOURCE DETAIL MODAL
-      ============================================ */}
+      {/* RESOURCE DETAIL MODAL */}
 
       {selectedResource && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#081633]/60 p-4 backdrop-blur-sm"
           onMouseDown={(event) => {
-            if (
-              event.target === event.currentTarget
-            ) {
+            if (event.target === event.currentTarget) {
               closeResource();
             }
           }}
@@ -1526,12 +1337,8 @@ const openResource = async (resource) => {
           >
             <div className="relative h-52 bg-[#F2F5FD] dark:bg-[#30232B]">
               <img
-                src={getResourceImage(
-                  selectedResource
-                )}
-                alt={getResourceTitle(
-                  selectedResource
-                )}
+                src={getResourceImage(selectedResource)}
+                alt={getResourceTitle(selectedResource)}
                 loading="lazy"
                 className="h-full w-full object-cover"
               />
@@ -1551,26 +1358,18 @@ const openResource = async (resource) => {
                 <span
                   className={`rounded-full px-3 py-1.5 text-[10px] font-extrabold ${
                     colorStyles[
-                      getResourceColor(
-                        getResourceCategory(
-                          selectedResource
-                        )
-                      )
+                      getResourceColor(getResourceCategory(selectedResource))
                     ].badge
                   }`}
                 >
-                  {getResourceCategory(
-                    selectedResource
-                  )}
+                  {getResourceCategory(selectedResource)}
                 </span>
 
                 <h2
                   id="resource-detail-title"
                   className="mt-3 text-xl font-black text-white"
                 >
-                  {getResourceTitle(
-                    selectedResource
-                  )}
+                  {getResourceTitle(selectedResource)}
                 </h2>
               </div>
             </div>
@@ -1579,18 +1378,13 @@ const openResource = async (resource) => {
               <p className="text-sm leading-6 text-[#506995] dark:text-[#C1B5C0]">
                 {detailLoading
                   ? "Loading resource details..."
-                  : getResourceDescription(
-                      selectedResource
-                    )}
+                  : getResourceDescription(selectedResource)}
               </p>
 
               {detailLoading && (
                 <div className="mt-3 flex items-center gap-2 text-xs text-[#71809D]">
-                  <LoaderCircle
-                    size={15}
-                    className="animate-spin"
-                  />
-                  Fetching resource details
+                  <LoaderCircle size={15} className="animate-spin" />
+                  Fetching material details
                 </div>
               )}
 
@@ -1603,68 +1397,113 @@ const openResource = async (resource) => {
                 </div>
               )}
 
+              {pdfError && (
+                <div
+                  role="alert"
+                  className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+                >
+                  {pdfError}
+                </div>
+              )}
+
               <div className="mt-4 grid grid-cols-3 gap-2">
                 <div className="rounded-xl bg-[#F5F7FF] p-3 text-center dark:bg-[#30232B]">
-                  <FileText
-                    size={18}
-                    className="mx-auto text-[#FF456C]"
-                  />
+                  <FileText size={18} className="mx-auto text-[#FF456C]" />
                   <p className="mt-2 break-words text-[11px] font-extrabold">
-                    {getResourceCount(
-                      selectedResource
-                    )}
+                    {getResourceType(selectedResource)}
                   </p>
                 </div>
 
                 <div className="rounded-xl bg-[#F5F7FF] p-3 text-center dark:bg-[#30232B]">
-                  <Clock
-                    size={18}
-                    className="mx-auto text-[#873BFA]"
-                  />
+                  <Clock size={18} className="mx-auto text-[#873BFA]" />
                   <p className="mt-2 break-words text-[11px] font-extrabold">
-                    {getResourceDuration(
-                      selectedResource
-                    )}
+                    {getResourceDuration(selectedResource)}
                   </p>
                 </div>
 
                 <div className="rounded-xl bg-[#F5F7FF] p-3 text-center dark:bg-[#30232B]">
-                  <GraduationCap
-                    size={18}
-                    className="mx-auto text-[#00A879]"
-                  />
+                  <GraduationCap size={18} className="mx-auto text-[#00A879]" />
                   <p className="mt-2 break-words text-[11px] font-extrabold">
-                    {getResourceLevel(
-                      selectedResource
-                    )}
+                    {getResourceLevel(selectedResource)}
                   </p>
                 </div>
               </div>
 
-              {/* INLINE CONTENT FROM BACKEND */}
+              {/* INLINE CONTENT */}
 
-              {!detailLoading &&
-                selectedResource?.content && (
-                  <section
-                    id="resource-inline-content"
-                    className="mt-5 rounded-xl border border-[#E7ECF6] bg-[#FAFBFF] p-4 dark:border-[#49333D] dark:bg-[#30232B]"
-                  >
-                    <div className="mb-3 flex items-center gap-2">
-                      <BookOpen
-                        size={17}
-                        className="text-[#FF456C]"
-                      />
+              {!detailLoading && selectedResource?.content && (
+                <section
+                  id="resource-inline-content"
+                  className="mt-5 rounded-xl border border-[#E7ECF6] bg-[#FAFBFF] p-4 dark:border-[#49333D] dark:bg-[#30232B]"
+                >
+                  <div className="mb-3 flex items-center gap-2">
+                    <BookOpen size={17} className="text-[#FF456C]" />
+                    <h3 className="text-sm font-extrabold">
+                      Study content
+                    </h3>
+                  </div>
 
+                  <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[#506995] dark:text-[#C1B5C0]">
+                    {selectedResource.content}
+                  </div>
+                </section>
+              )}
+
+              {/* PDF ACTIONS */}
+
+              {hasPdf(selectedResource) && (
+                <div className="mt-5 rounded-xl border border-[#E7ECF6] bg-[#FAFBFF] p-4 dark:border-[#49333D] dark:bg-[#30232B]">
+                  <div className="flex items-center gap-2">
+                    <FileText size={18} className="text-[#FF456C]" />
+                    <div className="min-w-0 flex-1">
                       <h3 className="text-sm font-extrabold">
-                        Study content
+                        PDF study material
                       </h3>
+                      <p className="mt-1 truncate text-[11px] text-[#71809D] dark:text-[#AFA2AE]">
+                        {selectedResource.fileName || "Attached PDF"}
+                      </p>
                     </div>
+                  </div>
 
-                    <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[#506995] dark:text-[#C1B5C0]">
-                      {selectedResource.content}
-                    </div>
-                  </section>
-                )}
+                  <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                    <button
+                      type="button"
+                      onClick={() => handlePreviewPdf(selectedResource)}
+                      disabled={Boolean(pdfBusy) || detailLoading}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#DCE4F3] bg-white px-3 py-3 text-xs font-bold text-[#506995] transition hover:border-[#FF9BAF] hover:text-[#FF456C] disabled:opacity-50 dark:border-[#49333D] dark:bg-[#211e27] dark:text-[#C1B5C0]"
+                    >
+                      {pdfBusy === "preview" ? (
+                        <LoaderCircle size={16} className="animate-spin" />
+                      ) : (
+                        <Eye size={16} />
+                      )}
+                      Preview PDF
+                    </button>
+
+                    {selectedResource.allowDownload && (
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadPdf(selectedResource)}
+                        disabled={Boolean(pdfBusy) || detailLoading}
+                        className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#FF456C] px-3 py-3 text-xs font-bold text-white transition hover:bg-[#E81745] disabled:opacity-50"
+                      >
+                        {pdfBusy === "download" ? (
+                          <LoaderCircle size={16} className="animate-spin" />
+                        ) : (
+                          <Download size={16} />
+                        )}
+                        Download PDF
+                      </button>
+                    )}
+                  </div>
+
+                  {!selectedResource.allowDownload && (
+                    <p className="mt-2 text-[11px] text-[#71809D] dark:text-[#AFA2AE]">
+                      Download is not enabled for this material. You can still preview it.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="mt-5 rounded-xl border border-[#E7ECF6] bg-[#FAFBFF] p-3 dark:border-[#49333D] dark:bg-[#30232B]">
                 <div className="flex items-start gap-2">
@@ -1672,12 +1511,10 @@ const openResource = async (resource) => {
                     size={17}
                     className="mt-0.5 shrink-0 text-[#00A879]"
                   />
-
                   <p className="text-xs leading-5 text-[#506995] dark:text-[#C1B5C0]">
-                    Resource information is loaded
-                    from the Equilx API. Open the
-                    resource to access its content
-                    or linked learning material.
+                    Material information is loaded from the Equilx API.
+                    Preview and download availability depends on the attached
+                    PDF and its permissions.
                   </p>
                 </div>
               </div>
@@ -1686,41 +1523,22 @@ const openResource = async (resource) => {
                 <BookmarkButton
                   variant="modal"
                   saved={savedIds.includes(
-                    String(
-                      getResourceId(
-                        selectedResource
-                      )
-                    )
+                    String(getResourceId(selectedResource))
                   )}
                   busy={bookmarkBusyIds.includes(
-                    String(
-                      getResourceId(
-                        selectedResource
-                      )
-                    )
+                    String(getResourceId(selectedResource))
                   )}
-                  onClick={() =>
-                    toggleSaved(
-                      selectedResource
-                    )
-                  }
+                  onClick={() => toggleSaved(selectedResource)}
                 />
 
                 <button
                   type="button"
-                  onClick={() =>
-                    handleStartLearning(
-                      selectedResource
-                    )
-                  }
+                  onClick={() => handleStartLearning(selectedResource)}
                   disabled={
                     detailLoading ||
                     !(
-                      getResourceUrl(
-                        selectedResource
-                      ) ||
-                      selectedResource?.content ||
-                      selectedResource?.route
+                      getResourceUrl(selectedResource) ||
+                      selectedResource?.content
                     )
                   }
                   className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#FF456C] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#E81745] disabled:cursor-not-allowed disabled:opacity-50"

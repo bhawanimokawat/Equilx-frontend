@@ -14,8 +14,6 @@ import {
     BookOpen,
     Check,
     CheckCircle2,
-    ChevronLeft,
-    ChevronRight,
     Clock3,
     FileText,
     Flag,
@@ -26,6 +24,7 @@ import {
     Menu,
     Mic,
     PenLine,
+    RotateCcw,
     Send,
     Square,
     Upload,
@@ -35,12 +34,21 @@ import {
 
 import attemptService from "../../services/student/attemptService";
 
+// Adjust this path to wherever you saved ResultPageModal.jsx
+import ResultPageModal from "../student/ResultPageModal";
+
 // ------------------------------------------------------------------
 // CONFIG
 // ------------------------------------------------------------------
 
 const BRAND = "#EB455F";
 const BRAND_HOVER = "#D63A53";
+
+// Where the buttons on the "Test submitted" screen take the student.
+// Change these to match your routes.
+const RESTART_PATH_MOCK = "/mock-tests";
+const RESTART_PATH_PRACTICE = "/practice";
+const CANCEL_PATH = "/student/progress";
 
 const sections = [
     { id: "LISTENING", label: "Listening", icon: Headphones },
@@ -200,6 +208,23 @@ function unwrapResponse(response) {
     return data;
 }
 
+// Converts a saved answer from the server into the value the inputs use.
+// (This function was missing in the previous file but was being called.)
+function getInitialAnswer(answer) {
+    if (answer === undefined || answer === null) return "";
+
+    if (
+        typeof answer === "object" &&
+        !Array.isArray(answer) &&
+        "value" in answer &&
+        Object.keys(answer).length === 1
+    ) {
+        return answer.value ?? "";
+    }
+
+    return answer;
+}
+
 function getSectionFromQuestion(question) {
     return question?.testPart?.testModule?.section || "LISTENING";
 }
@@ -210,7 +235,6 @@ function getPartKey(question) {
 
     return `${getSectionFromQuestion(question)}::${partId}`;
 }
-
 
 function getQuestionPartNumber(question) {
     const part = question?.testPart;
@@ -234,18 +258,12 @@ function getQuestionNumber(question, index = 0) {
         ? number
         : index + 1;
 }
+
 function getWritingTaskNumber(questionType) {
-    if (["REPORT", "LETTER"].includes(questionType)) {
-        return 1;
-    }
-
-    if (questionType === "ESSAY") {
-        return 2;
-    }
-
+    if (["REPORT", "LETTER"].includes(questionType)) return 1;
+    if (questionType === "ESSAY") return 2;
     return null;
 }
-
 
 function isAnswered(answer) {
     if (Array.isArray(answer)) return answer.length > 0;
@@ -275,11 +293,7 @@ function formatTime(seconds) {
 }
 
 function getErrorMessage(error, fallback) {
-    return (
-        error?.response?.data?.message ||
-        error?.message ||
-        fallback
-    );
+    return error?.response?.data?.message || error?.message || fallback;
 }
 
 function countWords(value) {
@@ -320,6 +334,7 @@ export default function ExamPage() {
     const navigate = useNavigate();
 
     const isPractice = location.pathname.startsWith("/practice/attempt/");
+    const restartPath = isPractice ? RESTART_PATH_PRACTICE : RESTART_PATH_MOCK;
 
     const [attempt, setAttempt] = useState(null);
     const [questions, setQuestions] = useState([]);
@@ -329,12 +344,15 @@ export default function ExamPage() {
     const [currentQuestion, setCurrentQuestion] = useState(0);
     const [scrollTarget, setScrollTarget] = useState("");
 
-
     const [flagged, setFlagged] = useState([]);
 
     const [showSubmitModal, setShowSubmitModal] = useState(false);
     const [showPalette, setShowPalette] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
+
+    // Result modal + "test finished" screen
+    const [showResult, setShowResult] = useState(false);
+    const [finished, setFinished] = useState(false);
 
     // Layout controls
     const [textStep, setTextStep] = useState(1);
@@ -362,13 +380,10 @@ export default function ExamPage() {
     const [recordingBlob, setRecordingBlob] = useState(null);
     const [recordingAudioUrl, setRecordingAudioUrl] = useState("");
 
-
-    // audio 
+    // Listening audio
     const [listeningAudioUrl, setListeningAudioUrl] = useState("");
     const [audioLoading, setAudioLoading] = useState(false);
     const [audioError, setAudioError] = useState("");
-
-
 
     const mediaRecorderRef = useRef(null);
     const mediaStreamRef = useRef(null);
@@ -394,7 +409,6 @@ export default function ExamPage() {
     const rightScrollRef = useRef(null);
     const writingSubmittedTasksRef = useRef(new Set());
 
-    // aduio 
     const audioRef = useRef(null);
 
     const totalQuestions = questions.length;
@@ -528,7 +542,6 @@ export default function ExamPage() {
     // Load exam
     // ----------------------------------------------------------------
 
-
     const loadExam = useCallback(async () => {
         if (!attemptId) {
             setLoadError("Attempt ID is missing.");
@@ -540,15 +553,12 @@ export default function ExamPage() {
             setLoading(true);
             setLoadError("");
 
-            const [
-                attemptResponse,
-                questionResponse,
-                answerResponse,
-            ] = await Promise.all([
-                attemptService.getAttempt(attemptId),
-                attemptService.getQuestions(attemptId),
-                attemptService.getAnswers(attemptId).catch(() => null),
-            ]);
+            const [attemptResponse, questionResponse, answerResponse] =
+                await Promise.all([
+                    attemptService.getAttempt(attemptId),
+                    attemptService.getQuestions(attemptId),
+                    attemptService.getAnswers(attemptId).catch(() => null),
+                ]);
 
             const attemptData = unwrapResponse(attemptResponse);
 
@@ -560,8 +570,7 @@ export default function ExamPage() {
 
             // Restore existing Speaking submissions and recording status.
             const hasSpeakingQuestions = loadedQuestions.some(
-                (question) =>
-                    getSectionFromQuestion(question) === "SPEAKING"
+                (question) => getSectionFromQuestion(question) === "SPEAKING"
             );
 
             if (hasSpeakingQuestions) {
@@ -599,17 +608,16 @@ export default function ExamPage() {
                 : null;
 
             const answerItems =
-                answerData?.answers ||
-                attemptData.answers ||
-                [];
+                answerData?.answers || attemptData.answers || [];
 
             const restoredAnswers = {};
 
             if (Array.isArray(answerItems)) {
                 answerItems.forEach((item) => {
                     if (item?.questionId) {
-                        restoredAnswers[item.questionId] =
-                            getInitialAnswer(item.answer);
+                        restoredAnswers[item.questionId] = getInitialAnswer(
+                            item.answer
+                        );
                     }
                 });
             }
@@ -637,10 +645,8 @@ export default function ExamPage() {
 
             if (attemptData.deadlineAt) {
                 const remaining = Math.floor(
-                    (
-                        new Date(attemptData.deadlineAt).getTime() -
-                        Date.now()
-                    ) / 1000
+                    (new Date(attemptData.deadlineAt).getTime() - Date.now()) /
+                    1000
                 );
 
                 setTimeRemaining(Math.max(remaining, 0));
@@ -650,14 +656,11 @@ export default function ExamPage() {
         } catch (error) {
             console.error("Exam loading error:", error);
 
-            setLoadError(
-                getErrorMessage(error, "Unable to load exam.")
-            );
+            setLoadError(getErrorMessage(error, "Unable to load exam."));
         } finally {
             setLoading(false);
         }
     }, [attemptId]);
-
 
     useEffect(() => {
         mountedRef.current = true;
@@ -682,9 +685,7 @@ export default function ExamPage() {
         };
     }, [loadExam, stopMediaStream]);
 
-
-
-    // audio play hook
+    // Listening audio loader
     useEffect(() => {
         const partId = currentPart?.id;
 
@@ -750,17 +751,12 @@ export default function ExamPage() {
 
     const saveAnswer = useCallback(
         async (questionId, value) => {
-            if (
-                !attemptId ||
-                !questionId ||
-                submittedRef.current
-            ) {
+            if (!attemptId || !questionId || submittedRef.current) {
                 return;
             }
 
             const previousRequest =
-                saveQueuesRef.current.get(questionId) ||
-                Promise.resolve();
+                saveQueuesRef.current.get(questionId) || Promise.resolve();
 
             const request = previousRequest
                 .catch(() => undefined)
@@ -840,14 +836,10 @@ export default function ExamPage() {
         if (pending.length === 0) return;
 
         const results = await Promise.allSettled(
-            pending.map(([questionId, value]) =>
-                saveAnswer(questionId, value)
-            )
+            pending.map(([questionId, value]) => saveAnswer(questionId, value))
         );
 
-        const failed = results.filter(
-            (result) => result.status === "rejected"
-        );
+        const failed = results.filter((result) => result.status === "rejected");
 
         if (failed.length > 0 || pendingAnswersRef.current.size > 0) {
             throw new Error(
@@ -936,14 +928,10 @@ export default function ExamPage() {
         const question = questions[index];
 
         if (!question) return "unanswered";
-
         if (index === currentQuestion) return "current";
-
         if (flagged.includes(question.id)) return "flagged";
 
-        return isAnswered(answers[question.id])
-            ? "answered"
-            : "unanswered";
+        return isAnswered(answers[question.id]) ? "answered" : "unanswered";
     };
 
     // ----------------------------------------------------------------
@@ -980,14 +968,9 @@ export default function ExamPage() {
     // Submit
     // ----------------------------------------------------------------
 
-
     const handleSubmit = useCallback(
-        async (automatic = false) => {
-            if (
-                !attemptId ||
-                submittingRef.current ||
-                submittedRef.current
-            ) {
+        async () => {
+            if (!attemptId || submittingRef.current || submittedRef.current) {
                 return;
             }
 
@@ -1040,11 +1023,10 @@ export default function ExamPage() {
                     // Empty tasks are not submitted.
                     if (!responseText) continue;
 
-                    const writingResponse =
-                        await attemptService.submitWriting(attemptId, {
-                            taskNumber,
-                            responseText,
-                        });
+                    const writingResponse = await attemptService.submitWriting(
+                        attemptId,
+                        { taskNumber, responseText }
+                    );
 
                     if (!writingResponse?.success) {
                         throw new Error(
@@ -1057,13 +1039,10 @@ export default function ExamPage() {
                 }
 
                 // 4. Submit the final attempt.
-                const response =
-                    await attemptService.submitAttempt(attemptId);
+                const response = await attemptService.submitAttempt(attemptId);
 
                 if (!response?.success) {
-                    throw new Error(
-                        response?.message || "Submission failed."
-                    );
+                    throw new Error(response?.message || "Submission failed.");
                 }
 
                 submittedRef.current = true;
@@ -1072,37 +1051,23 @@ export default function ExamPage() {
 
                 stopMediaStream();
 
-                navigate(
-                    `/student/exam/result/${encodeURIComponent(attemptId)}`,
-                    {
-                        state: {
-                            submission: response.data,
-                            automatic,
-                        },
-                    }
-                );
+                // Show the result modal straight away (no page change).
+                setShowResult(true);
             } catch (error) {
-                setSaveError(
-                    getErrorMessage(
-                        error,
-                        "Unable to submit exam."
-                    )
-                );
+                setSaveError(getErrorMessage(error, "Unable to submit exam."));
             } finally {
                 submittingRef.current = false;
                 setSubmitting(false);
             }
         },
-        [
-            attemptId,
-            answers,
-            questions,
-            flushPendingAnswers,
-            navigate,
-            stopMediaStream,
-        ]
+        [attemptId, answers, questions, flushPendingAnswers, stopMediaStream]
     );
 
+    // Closing the result modal ends the test and shows Restart / Cancel.
+    const closeResult = useCallback(() => {
+        setShowResult(false);
+        setFinished(true);
+    }, []);
 
     // ----------------------------------------------------------------
     // Speaking recording workflow
@@ -1154,6 +1119,7 @@ export default function ExamPage() {
                     consentStatus: "GRANTED",
                 };
             }
+
             setRecordingCompleted(true);
             setRecordingUploading(false);
             setRecordingError("");
@@ -1209,20 +1175,15 @@ export default function ExamPage() {
 
             if (!submissionId) {
                 const submissionResponse =
-                    await attemptService.createSpeakingSubmission(
-                        attemptId,
-                        {
-                            partNumber: currentPartNumber,
-                            consentStatus: "GRANTED",
-                        }
-                    );
+                    await attemptService.createSpeakingSubmission(attemptId, {
+                        partNumber: currentPartNumber,
+                        consentStatus: "GRANTED",
+                    });
 
-                const submissionData =
-                    unwrapResponse(submissionResponse);
+                const submissionData = unwrapResponse(submissionResponse);
 
                 submissionId =
-                    submissionData?.id ||
-                    submissionData?.submission?.id;
+                    submissionData?.id || submissionData?.submission?.id;
 
                 if (!submissionId) {
                     throw new Error(
@@ -1234,14 +1195,13 @@ export default function ExamPage() {
                     submissionId;
             }
 
-            const stream =
-                await navigator.mediaDevices.getUserMedia({
-                    audio: {
-                        echoCancellation: true,
-                        noiseSuppression: true,
-                        autoGainControl: true,
-                    },
-                });
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: {
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true,
+                },
+            });
 
             mediaStreamRef.current = stream;
 
@@ -1262,8 +1222,7 @@ export default function ExamPage() {
             mediaRecorderRef.current = recorder;
             recordingChunksRef.current = [];
 
-            recordingSubmissionRef.current[currentPartNumber] =
-                submissionId;
+            recordingSubmissionRef.current[currentPartNumber] = submissionId;
 
             recordingPartRef.current = currentPartNumber;
             recordingStartedAtRef.current = Date.now();
@@ -1276,9 +1235,7 @@ export default function ExamPage() {
             };
 
             recorder.onerror = () => {
-                setRecordingError(
-                    "An error occurred while recording audio."
-                );
+                setRecordingError("An error occurred while recording audio.");
 
                 setRecordingActive(false);
                 stopMediaStream();
@@ -1287,17 +1244,11 @@ export default function ExamPage() {
             recorder.onstop = async () => {
                 const durationSeconds =
                     recordingDurationRef.current ||
-                    (
-                        (Date.now() - recordingStartedAtRef.current) /
-                        1000
-                    );
+                    (Date.now() - recordingStartedAtRef.current) / 1000;
 
-                const blob = new Blob(
-                    recordingChunksRef.current,
-                    {
-                        type: recorder.mimeType || "audio/webm",
-                    }
-                );
+                const blob = new Blob(recordingChunksRef.current, {
+                    type: recorder.mimeType || "audio/webm",
+                });
 
                 setRecordingBlob(blob);
 
@@ -1309,18 +1260,11 @@ export default function ExamPage() {
                 setRecordingUploading(true);
 
                 try {
-                    await uploadSpeakingBlob(
-                        blob,
-                        durationSeconds,
-                        submissionId
-                    );
+                    await uploadSpeakingBlob(blob, durationSeconds, submissionId);
                 } catch (error) {
                     setRecordingUploading(false);
                     setRecordingError(
-                        getErrorMessage(
-                            error,
-                            "Recording upload failed."
-                        )
+                        getErrorMessage(error, "Recording upload failed.")
                     );
                 }
             };
@@ -1335,10 +1279,7 @@ export default function ExamPage() {
             setRecordingActive(false);
 
             setRecordingError(
-                getErrorMessage(
-                    error,
-                    "Unable to start microphone recording."
-                )
+                getErrorMessage(error, "Unable to start microphone recording.")
             );
         }
     }, [
@@ -1370,14 +1311,10 @@ export default function ExamPage() {
         const recorder = mediaRecorderRef.current;
 
         if (recorder?.state === "recording") {
-            recordingDurationRef.current =
-                Math.max(
-                    1,
-                    Math.floor(
-                        (Date.now() - recordingStartedAtRef.current) /
-                        1000
-                    )
-                );
+            recordingDurationRef.current = Math.max(
+                1,
+                Math.floor((Date.now() - recordingStartedAtRef.current) / 1000)
+            );
 
             recorder.stop();
         }
@@ -1390,8 +1327,7 @@ export default function ExamPage() {
             if (recordingStartedAtRef.current) {
                 setRecordingSeconds(
                     Math.floor(
-                        (Date.now() - recordingStartedAtRef.current) /
-                        1000
+                        (Date.now() - recordingStartedAtRef.current) / 1000
                     )
                 );
             }
@@ -1400,21 +1336,14 @@ export default function ExamPage() {
         return () => window.clearInterval(interval);
     }, [recordingActive]);
 
-
     // Restore the recording state for the currently selected Speaking part.
     useEffect(() => {
         if (recordingActive || recordingUploading) return;
 
-        const partStatus =
-            recordingStatusRef.current[currentPartNumber];
+        const partStatus = recordingStatusRef.current[currentPartNumber];
 
-        setRecordingCompleted(
-            Boolean(partStatus?.hasRecording)
-        );
-
-        setRecordingConsent(
-            partStatus?.consentStatus === "GRANTED"
-        );
+        setRecordingCompleted(Boolean(partStatus?.hasRecording));
+        setRecordingConsent(partStatus?.consentStatus === "GRANTED");
 
         setTranscriptionJob(null);
         setRecordingBlob(null);
@@ -1424,26 +1353,19 @@ export default function ExamPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activePartKey, currentPartNumber]);
 
-
     const completeSpeakingSubmission = useCallback(async () => {
-        const submissionId =
-            recordingSubmissionRef.current[currentPartNumber];
+        const submissionId = recordingSubmissionRef.current[currentPartNumber];
 
-        if (
-            !submissionId ||
-            !recordingCompleted ||
-            recordingUploading
-        ) {
+        if (!submissionId || !recordingCompleted || recordingUploading) {
             return;
         }
 
         try {
             setRecordingError("");
 
-            const response =
-                await attemptService.completeSpeakingSubmission(
-                    submissionId
-                );
+            const response = await attemptService.completeSpeakingSubmission(
+                submissionId
+            );
 
             const result = unwrapResponse(response);
 
@@ -1455,18 +1377,10 @@ export default function ExamPage() {
             );
         } catch (error) {
             setRecordingError(
-                getErrorMessage(
-                    error,
-                    "Unable to queue speaking transcription."
-                )
+                getErrorMessage(error, "Unable to queue speaking transcription.")
             );
         }
-    }, [
-        currentPartNumber,
-        recordingCompleted,
-        recordingUploading,
-    ]);
-
+    }, [currentPartNumber, recordingCompleted, recordingUploading]);
 
     // ----------------------------------------------------------------
     // Question rendering
@@ -1524,9 +1438,7 @@ export default function ExamPage() {
                                 <span
                                     className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2"
                                     style={{
-                                        borderColor: selected
-                                            ? BRAND
-                                            : "#6B7280",
+                                        borderColor: selected ? BRAND : "#6B7280",
                                     }}
                                 >
                                     {selected && (
@@ -1553,9 +1465,7 @@ export default function ExamPage() {
             return (
                 <div className="space-y-1">
                     {options.map((option, index) => {
-                        const selected = selectedValues.includes(
-                            option.value
-                        );
+                        const selected = selectedValues.includes(option.value);
 
                         return (
                             <button
@@ -1582,19 +1492,14 @@ export default function ExamPage() {
                                 <span
                                     className="flex h-6 w-6 shrink-0 items-center justify-center rounded border-2"
                                     style={{
-                                        borderColor: selected
-                                            ? BRAND
-                                            : "#6B7280",
+                                        borderColor: selected ? BRAND : "#6B7280",
                                         backgroundColor: selected
                                             ? BRAND
                                             : "transparent",
                                     }}
                                 >
                                     {selected && (
-                                        <Check
-                                            size={15}
-                                            className="text-white"
-                                        />
+                                        <Check size={15} className="text-white" />
                                     )}
                                 </span>
 
@@ -1606,9 +1511,7 @@ export default function ExamPage() {
             );
         }
 
-        if (
-            [...WRITING_TYPES, "SPEAKING_RESPONSE"].includes(questionType)
-        ) {
+        if ([...WRITING_TYPES, "SPEAKING_RESPONSE"].includes(questionType)) {
             if (questionType === "SPEAKING_RESPONSE") {
                 return (
                     <p className={`text-sm ${mutedText}`}>
@@ -1618,8 +1521,7 @@ export default function ExamPage() {
                 );
             }
 
-            const text =
-                typeof currentAnswer === "string" ? currentAnswer : "";
+            const text = typeof currentAnswer === "string" ? currentAnswer : "";
 
             return (
                 <div>
@@ -1646,10 +1548,7 @@ export default function ExamPage() {
             ["MAP_LABELING", "DIAGRAM_LABELING"].includes(questionType)
         ) {
             const labels =
-                content.items ||
-                content.statements ||
-                content.questions ||
-                [];
+                content.items || content.statements || content.questions || [];
 
             if (Array.isArray(labels) && labels.length > 0) {
                 const value =
@@ -1671,11 +1570,7 @@ export default function ExamPage() {
 
                             const key =
                                 typeof item === "object"
-                                    ? String(
-                                        item.id ??
-                                        item.number ??
-                                        index
-                                    )
+                                    ? String(item.id ?? item.number ?? index)
                                     : String(index);
 
                             return (
@@ -1683,9 +1578,7 @@ export default function ExamPage() {
                                     key={key}
                                     className="flex flex-wrap items-center gap-3"
                                 >
-                                    <p className="min-w-[180px] flex-1">
-                                        {label}
-                                    </p>
+                                    <p className="min-w-[180px] flex-1">{label}</p>
 
                                     <select
                                         disabled={submitted}
@@ -1700,16 +1593,14 @@ export default function ExamPage() {
                                     >
                                         <option value="">Select answer</option>
 
-                                        {options.map(
-                                            (option, optionIndex) => (
-                                                <option
-                                                    key={optionIndex}
-                                                    value={option.value}
-                                                >
-                                                    {option.label}
-                                                </option>
-                                            )
-                                        )}
+                                        {options.map((option, optionIndex) => (
+                                            <option
+                                                key={optionIndex}
+                                                value={option.value}
+                                            >
+                                                {option.label}
+                                            </option>
+                                        ))}
                                     </select>
                                 </div>
                             );
@@ -1723,9 +1614,7 @@ export default function ExamPage() {
             <input
                 disabled={submitted}
                 type="text"
-                value={
-                    typeof currentAnswer === "string" ? currentAnswer : ""
-                }
+                value={typeof currentAnswer === "string" ? currentAnswer : ""}
                 onChange={(event) =>
                     selectAnswer(question.id, event.target.value)
                 }
@@ -1758,10 +1647,7 @@ export default function ExamPage() {
                 className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--surface-bg)]"
                 style={isFlagged ? { color: "#E8A12C" } : undefined}
             >
-                <Flag
-                    size={16}
-                    fill={isFlagged ? "currentColor" : "none"}
-                />
+                <Flag size={16} fill={isFlagged ? "currentColor" : "none"} />
             </button>
         );
 
@@ -1854,6 +1740,73 @@ export default function ExamPage() {
     };
 
     // ----------------------------------------------------------------
+    // Result modal (opens right after Submit)
+    // ----------------------------------------------------------------
+
+    const resultModal = showResult ? (
+        <ResultPageModal
+            key={attemptId}
+            attemptId={attemptId}
+            onClose={closeResult}
+            showGoButton={false}
+        />
+    ) : null;
+
+    // ----------------------------------------------------------------
+    // "Test finished" screen: shown after the result modal is closed
+    // ----------------------------------------------------------------
+
+    if (finished) {
+        return (
+            <div className="flex min-h-screen items-center justify-center bg-[var(--page-bg)] p-4 text-[var(--text-primary)]">
+                <div className={`${cardClass} w-full max-w-md p-6 text-center shadow-xl`}>
+                    <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#16A37A]/10">
+                        <CheckCircle2 size={32} className="text-[#16A37A]" />
+                    </span>
+
+                    <h2 className="mt-4 text-xl font-extrabold">Test submitted</h2>
+
+                    <p className={`mt-2 text-sm ${mutedText}`}>
+                        Your answers have been saved and this test is now closed.
+                        Would you like to take it again?
+                    </p>
+
+                    <div className="mt-6 flex flex-col gap-2">
+                        <button
+                            type="button"
+                            onClick={() => navigate(restartPath)}
+                            className={`${buttonBase} rounded-xl bg-[#EB455F] px-5 py-3 text-sm font-bold text-white hover:bg-[#D63A53]`}
+                        >
+                            <RotateCcw size={16} />
+                            Restart test
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => navigate(CANCEL_PATH)}
+                            className={`${buttonBase} rounded-xl border border-[var(--border-color)] px-5 py-3 text-sm font-bold hover:bg-[var(--surface-bg)]`}
+                        >
+                            Cancel
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setFinished(false);
+                                setShowResult(true);
+                            }}
+                            className="mt-1 text-xs font-bold underline"
+                            style={{ color: BRAND }}
+                        >
+                            View result again
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    // ----------------------------------------------------------------
     // Early states
     // ----------------------------------------------------------------
 
@@ -1919,9 +1872,7 @@ export default function ExamPage() {
         : SUMMARY_TEXT[activeSection] || "Answer the questions";
 
     return (
-        <div
-            className="flex h-[100dvh] flex-col overflow-hidden bg-[var(--card-bg)] text-[var(--text-primary)]"
-        >
+        <div className="flex h-[100dvh] flex-col overflow-hidden bg-[var(--card-bg)] text-[var(--text-primary)]">
             {/* ---------------- TOP BAR ---------------- */}
 
             <header className="relative z-30 flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-[var(--border-color)] bg-[var(--card-bg)] px-3 sm:px-4">
@@ -1941,7 +1892,11 @@ export default function ExamPage() {
                 </button>
 
                 <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-base font-extrabold sm:text-lg">
-                    <Clock3 size={18} fill="currentColor" className="text-[var(--text-primary)]" />
+                    <Clock3
+                        size={18}
+                        fill="currentColor"
+                        className="text-[var(--text-primary)]"
+                    />
 
                     <span className="font-mono tabular-nums">
                         {timeRemaining !== null
@@ -2220,9 +2175,7 @@ export default function ExamPage() {
                                             submitted
                                         }
                                         onChange={(event) =>
-                                            setRecordingConsent(
-                                                event.target.checked
-                                            )
+                                            setRecordingConsent(event.target.checked)
                                         }
                                         className="mt-1.5 accent-[#EB455F]"
                                     />
@@ -2385,9 +2338,7 @@ export default function ExamPage() {
 
                                     {block.group?.title && (
                                         <p className="mt-3 font-bold">
-                                            <ContentText
-                                                value={block.group.title}
-                                            />
+                                            <ContentText value={block.group.title} />
                                         </p>
                                     )}
 
@@ -2401,10 +2352,7 @@ export default function ExamPage() {
 
                                     <div className="mt-6 space-y-8">
                                         {block.items.map((item) =>
-                                            renderQuestion(
-                                                item.question,
-                                                item.index
-                                            )
+                                            renderQuestion(item.question, item.index)
                                         )}
                                     </div>
                                 </section>
@@ -2457,8 +2405,7 @@ export default function ExamPage() {
                         className={`${buttonBase} h-10 rounded px-4 text-base font-bold text-white`}
                         style={{ backgroundColor: BRAND }}
                         onMouseEnter={(event) => {
-                            event.currentTarget.style.backgroundColor =
-                                BRAND_HOVER;
+                            event.currentTarget.style.backgroundColor = BRAND_HOVER;
                         }}
                         onMouseLeave={(event) => {
                             event.currentTarget.style.backgroundColor = BRAND;
@@ -2504,9 +2451,8 @@ export default function ExamPage() {
                                     }))
                                     .filter(
                                         (item) =>
-                                            getSectionFromQuestion(
-                                                item.question
-                                            ) === section.id
+                                            getSectionFromQuestion(item.question) ===
+                                            section.id
                                     );
 
                                 return (
@@ -2579,9 +2525,7 @@ export default function ExamPage() {
                     />
 
                     <div className="fixed right-2 top-[64px] z-50 w-72 rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] p-4 shadow-2xl">
-                        <p className="truncate text-sm font-extrabold">
-                            {title}
-                        </p>
+                        <p className="truncate text-sm font-extrabold">{title}</p>
 
                         <p className={`mt-0.5 text-xs ${mutedText}`}>
                             {isPractice
@@ -2598,16 +2542,13 @@ export default function ExamPage() {
                             <div className="mt-3 space-y-1">
                                 {sectionsPresent.map((section) => {
                                     const Icon = section.icon;
-                                    const active =
-                                        activeSection === section.id;
+                                    const active = activeSection === section.id;
 
                                     return (
                                         <button
                                             key={section.id}
                                             type="button"
-                                            onClick={() =>
-                                                changeSection(section.id)
-                                            }
+                                            onClick={() => changeSection(section.id)}
                                             className={`flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm font-bold ${active
                                                 ? "bg-[#111] text-white"
                                                 : "hover:bg-[var(--surface-bg)]"
@@ -2682,8 +2623,7 @@ export default function ExamPage() {
 
                             {answeredCount < totalQuestions && (
                                 <div className="rounded-xl border border-[#F1DDAE] bg-[#FFFAEC] p-3 text-xs leading-5 text-[#9A6B16]">
-                                    You still have{" "}
-                                    {totalQuestions - answeredCount}{" "}
+                                    You still have {totalQuestions - answeredCount}{" "}
                                     unanswered questions.
                                 </div>
                             )}
@@ -2700,7 +2640,7 @@ export default function ExamPage() {
                                 <button
                                     type="button"
                                     disabled={submitting}
-                                    onClick={() => handleSubmit(false)}
+                                    onClick={handleSubmit}
                                     className={`${buttonBase} flex-1 rounded-xl bg-[#EB455F] px-4 py-3 text-xs font-bold text-white hover:bg-[#D63A53]`}
                                 >
                                     {submitting
@@ -2712,14 +2652,16 @@ export default function ExamPage() {
                             </div>
 
                             {saveError && (
-                                <p className="text-xs text-[#EB455F]">
-                                    {saveError}
-                                </p>
+                                <p className="text-xs text-[#EB455F]">{saveError}</p>
                             )}
                         </div>
                     </div>
                 </div>
             )}
+
+            {/* ---------------- RESULT MODAL (after submit) ---------------- */}
+
+            {resultModal}
         </div>
     );
 }
@@ -2821,10 +2763,7 @@ function QuestionPalette({ items, current, getStatus, onSelect }) {
                         {getQuestionNumber(question, index)}
 
                         {status === "flagged" && (
-                            <Flag
-                                size={9}
-                                className="absolute right-0.5 top-0.5"
-                            />
+                            <Flag size={9} className="absolute right-0.5 top-0.5" />
                         )}
                     </button>
                 );

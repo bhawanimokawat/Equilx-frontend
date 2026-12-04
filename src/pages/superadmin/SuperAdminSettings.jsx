@@ -1,669 +1,808 @@
-import React, { useState } from "react";
 
+import React, { useCallback, useEffect, useState } from "react";
 import {
-  Settings,
-  User,
+  UserRound,
   ShieldCheck,
-  Bell,
-  Globe,
   LockKeyhole,
   Save,
+  RefreshCw,
+  CheckCircle2,
+  XCircle,
+  Mail,
+  Phone,
+  CalendarDays,
+  Monitor,
+  LogOut,
   Eye,
   EyeOff,
-  Check,
-  Camera,
-  Mail,
-  Smartphone,
-  Clock,
-  Database,
-  KeyRound,
-  RefreshCw,
+  AlertCircle,
+  LoaderCircle,
 } from "lucide-react";
 
-import Sidebar from "./Sidebar.jsx";
-import Navbar from "./Navbar.jsx";
-
-const initialSettings = {
-  fullName: "Super Administrator",
-  email: "admin@equilx.com",
-  phone: "+91 98765 43210",
-  timezone: "Asia/Kolkata",
-  language: "English",
-  emailNotifications: true,
-  securityAlerts: true,
-  paymentAlerts: true,
-  weeklyReports: false,
-  maintenanceMode: false,
-  allowRegistration: true,
-  sessionTimeout: "30",
-};
-
-function Toggle({ checked, onChange }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition ${
-        checked ? "bg-[#2454A6] dark:bg-[#FF2454]" : "bg-slate-300 dark:bg-[#51495B]"
-      }`}
-    >
-      <span
-        className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow transition-all ${
-          checked ? "left-6" : "left-1"
-        }`}
-      />
-    </button>
-  );
-}
-
-function SettingRow({ title, description, checked, onChange }) {
-  return (
-    <div className="flex items-center justify-between gap-4 border-b border-slate-100 py-4 last:border-0 dark:border-[#3B3441]">
-      <div>
-        <p className="text-sm font-semibold text-[#10265F] dark:text-white">
-          {title}
-        </p>
-        <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-[#B0A5BD]">
-          {description}
-        </p>
-      </div>
-      <Toggle checked={checked} onChange={onChange} />
-    </div>
-  );
-}
-
-function SectionHeading({ icon: Icon, title, description }) {
-  return (
-    <div className="mb-5 flex items-start gap-3">
-      <div className="rounded-xl bg-blue-50 p-2.5 text-[#2454A6] dark:bg-blue-950/40 dark:text-blue-300">
-        <Icon size={20} />
-      </div>
-      <div>
-        <h2 className="font-bold text-[#10265F] dark:text-white">
-          {title}
-        </h2>
-        <p className="mt-1 text-sm text-slate-500 dark:text-[#B0A5BD]">
-          {description}
-        </p>
-      </div>
-    </div>
-  );
-}
+import Sidebar from "./Sidebar";
+import Navbar from "./Navbar";
+import settingsService from "../../services/student/settingsService";
 
 const cardClass =
-  "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27] sm:p-6";
-
-const labelClass =
-  "mb-2 block text-sm font-semibold text-slate-700 dark:text-[#E7E1EC]";
+  "rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]";
 
 const inputClass =
-  "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 dark:border-[#3B3441] dark:bg-[#19171E] dark:text-white dark:placeholder:text-[#82778D] dark:focus:border-[#FF2454] dark:focus:ring-[#FF2454]/10";
+  "w-full rounded-xl border border-[#DCE1EA] bg-white px-4 py-3 text-sm text-[#172033] outline-none transition placeholder:text-gray-400 focus:border-[#2454A6] focus:ring-2 focus:ring-[#2454A6]/10 dark:border-[#3B3441] dark:bg-[#19171E] dark:text-white dark:focus:border-[#FF2454]";
 
-const selectClass =
-  "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 outline-none focus:border-blue-400 dark:border-[#3B3441] dark:bg-[#19171E] dark:text-white dark:focus:border-[#FF2454]";
+const labelClass =
+  "mb-2 block text-sm font-medium text-[#344054] dark:text-gray-300";
 
-export default function SuperAdminSettings() {
-  const [settings, setSettings] = useState(initialSettings);
-  const [activeTab, setActiveTab] = useState("Profile");
-  const [showPassword, setShowPassword] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [notice, setNotice] = useState("");
+const buttonClass =
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-[#10265F] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#19377F] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#FF2454] dark:hover:bg-[#E51E49]";
+
+const secondaryButtonClass =
+  "inline-flex items-center justify-center gap-2 rounded-xl border border-[#DCE1EA] px-4 py-3 text-sm font-semibold text-[#344054] transition hover:bg-gray-50 dark:border-[#3B3441] dark:text-gray-200 dark:hover:bg-[#302B36]";
+
+const getErrorMessage = (error, fallback) =>
+  error?.response?.data?.error?.message ||
+  error?.response?.data?.message ||
+  error?.message ||
+  fallback;
+
+const formatDate = (date) => {
+  if (!date) return "Not available";
+
+  const parsedDate = new Date(date);
+
+  if (Number.isNaN(parsedDate.getTime())) return "Not available";
+
+  return parsedDate.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+};
+
+const SuperAdminSettings = () => {
+  const [activeTab, setActiveTab] = useState("profile");
+
+  const [profile, setProfile] = useState({
+    id: "",
+    name: "",
+    email: "",
+    phone: "",
+    platformRole: "",
+    emailVerified: false,
+    createdAt: null,
+  });
+
+  const [security, setSecurity] = useState(null);
+
+  const [loading, setLoading] = useState(true);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const update = (key, value) => {
-    setSettings((previous) => ({ ...previous, [key]: value }));
+  const [passwords, setPasswords] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: "",
+  });
+
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const [profileResponse, securityResponse] = await Promise.all([
+        settingsService.getProfile(),
+        settingsService.getSecurity(),
+      ]);
+
+      const user = profileResponse?.data?.user;
+
+      if (!user) {
+        throw new Error("Unable to load your account profile.");
+      }
+
+      setProfile({
+        id: user.id || "",
+        name: user.profile?.name || "",
+        email: user.email || "",
+        phone: user.profile?.phone || "",
+        platformRole: user.platformRole || "",
+        emailVerified: Boolean(user.emailVerified),
+        createdAt: user.createdAt || null,
+      });
+
+      setSecurity(securityResponse?.data?.security || null);
+    } catch (err) {
+      setError(getErrorMessage(err, "Unable to load settings."));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSettings();
+  }, [loadSettings]);
+
+  const handleProfileChange = (event) => {
+    const { name, value } = event.target;
+
+    setProfile((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
   };
 
-  const saveSettings = (event) => {
+  const handleSaveProfile = async (event) => {
     event.preventDefault();
-    setNotice("Settings saved in this demo session.");
+
+    setMessage("");
     setError("");
+
+    if (!profile.name.trim()) {
+      setError("Please enter your full name.");
+      return;
+    }
+
+    setSavingProfile(true);
+
+    try {
+      const response = await settingsService.updateProfile({
+        name: profile.name.trim(),
+        phone: profile.phone.trim(),
+      });
+
+      const updatedUser = response?.data?.user;
+
+      if (updatedUser) {
+        setProfile((previous) => ({
+          ...previous,
+          name: updatedUser.profile?.name || "",
+          phone: updatedUser.profile?.phone || "",
+          email: updatedUser.email || previous.email,
+        }));
+      }
+
+      setMessage(
+        response?.message || "Profile updated successfully."
+      );
+    } catch (err) {
+      setError(getErrorMessage(err, "Unable to update your profile."));
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handlePasswordChange = async (event) => {
+    event.preventDefault();
+
+    setMessage("");
+    setError("");
+
+    if (!passwords.currentPassword || !passwords.newPassword) {
+      setError("Please fill in all password fields.");
+      return;
+    }
+
+    if (passwords.newPassword.length < 8) {
+      setError("New password must contain at least 8 characters.");
+      return;
+    }
+
+    if (passwords.newPassword !== passwords.confirmPassword) {
+      setError("New password and confirm password do not match.");
+      return;
+    }
+
+    if (passwords.currentPassword === passwords.newPassword) {
+      setError("New password must be different from current password.");
+      return;
+    }
+
+    setChangingPassword(true);
+
+    try {
+      const response = await settingsService.changePassword(
+        passwords.currentPassword,
+        passwords.newPassword
+      );
+
+      setPasswords({
+        currentPassword: "",
+        newPassword: "",
+        confirmPassword: "",
+      });
+
+      setMessage(
+        response?.message ||
+          "Password changed successfully. Please log in again if required."
+      );
+    } catch (err) {
+      setError(getErrorMessage(err, "Unable to change password."));
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setMessage("");
+    setError("");
+    setLoggingOut(true);
+
+    try {
+      await settingsService.logout();
+      window.location.href = "/login";
+    } catch (err) {
+      setError(getErrorMessage(err, "Unable to log out."));
+      setLoggingOut(false);
+    }
   };
 
   const tabs = [
-    { label: "Profile", icon: User },
-    { label: "Security", icon: ShieldCheck },
-    { label: "Notifications", icon: Bell },
-    { label: "Platform", icon: Globe },
+    {
+      id: "profile",
+      label: "Profile",
+      description: "Manage your personal account information",
+      icon: UserRound,
+    },
+    {
+      id: "security",
+      label: "Security",
+      description: "Manage password and account security",
+      icon: ShieldCheck,
+    },
   ];
 
+  const StatusItem = ({ label, value, positive }) => (
+    <div className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] py-4 last:border-0 dark:border-[#3B3441]">
+      <span className="text-sm text-gray-600 dark:text-gray-400">
+        {label}
+      </span>
+
+      <span
+        className={`inline-flex items-center gap-2 text-sm font-semibold ${
+          positive
+            ? "text-green-600 dark:text-green-400"
+            : "text-red-500"
+        }`}
+      >
+        {positive ? (
+          <CheckCircle2 size={16} />
+        ) : (
+          <XCircle size={16} />
+        )}
+        {value}
+      </span>
+    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-[#F5F7FF] text-slate-800 dark:bg-[#17151B] dark:text-white">
+    <div className="min-h-screen bg-[#F5F7FF] dark:bg-[#17151B]">
       <Sidebar />
 
-      <div className="min-h-screen min-w-0 lg:ml-[260px]">
+      <div className="min-h-screen lg:ml-[260px]">
         <Navbar />
 
-        <main className="mx-auto max-w-[1500px] space-y-6 p-4 sm:p-6 lg:p-8">
-          {/* Page Header */}
-          <div>
-            <div className="mb-2 flex items-center gap-2 text-sm text-slate-500 dark:text-[#B0A5BD]">
-              <span>Super Admin</span>
-              <span>/</span>
-              <span className="text-[#10265F] dark:text-white">
+        <main className="p-4 sm:p-6 lg:p-8">
+          <div className="mx-auto max-w-6xl">
+            <div className="mb-7">
+              <h1 className="text-2xl font-bold text-[#172033] dark:text-white sm:text-3xl">
                 Settings
-              </span>
+              </h1>
+
+              <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                Manage your Super Admin profile and account security.
+              </p>
             </div>
 
-            <h1 className="text-2xl font-bold tracking-tight text-[#10265F] dark:text-white sm:text-3xl">
-              Platform Settings
-            </h1>
+            {message && (
+              <div className="mb-5 flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700 dark:border-green-900/50 dark:bg-green-900/10 dark:text-green-400">
+                <CheckCircle2 size={19} className="mt-0.5 shrink-0" />
+                <span>{message}</span>
+              </div>
+            )}
 
-            <p className="mt-2 text-sm text-slate-500 dark:text-[#B0A5BD]">
-              Manage your account, security preferences and platform
-              configuration.
-            </p>
-          </div>
+            {error && (
+              <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/10 dark:text-red-400">
+                <AlertCircle size={19} className="mt-0.5 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
 
-          {/* Success Message */}
-          {notice && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300">
-              <span className="flex items-center gap-2">
-                <Check size={17} />
-                {notice}
-              </span>
-
-              <button
-                onClick={() => setNotice("")}
-                aria-label="Dismiss"
-                className="text-lg"
-              >
-                ×
-              </button>
-            </div>
-          )}
-
-          {/* Error Message */}
-          {error && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
-              {error}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[250px_minmax(0,1fr)]">
-            {/* Settings Sidebar */}
-            <aside className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
-              <div className="border-b border-slate-100 px-3 pb-4 pt-2 dark:border-[#3B3441]">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#10265F] text-lg font-bold text-white dark:bg-[#FF2454]">
-                    SA
-                  </div>
-
-                  <div className="min-w-0">
-                    <p className="truncate font-bold text-[#10265F] dark:text-white">
-                      {settings.fullName}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-[#B0A5BD]">
-                      Super Admin
-                    </p>
-                  </div>
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[250px_1fr]">
+              <aside className="h-fit rounded-2xl border border-[#E5E7EB] bg-white p-3 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
+                <div className="px-3 py-3">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+                    Account Settings
+                  </p>
                 </div>
-              </div>
 
-              <nav className="mt-3 space-y-1">
-                {tabs.map(({ label, icon: Icon }) => (
-                  <button
-                    key={label}
-                    onClick={() => {
-                      setActiveTab(label);
-                      setNotice("");
-                      setError("");
-                    }}
-                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${
-                      activeTab === label
-                        ? "bg-[#10265F] text-white dark:bg-[#FF2454]"
-                        : "text-slate-600 hover:bg-slate-50 hover:text-[#10265F] dark:text-[#B0A5BD] dark:hover:bg-[#292530] dark:hover:text-white"
-                    }`}
-                  >
-                    <Icon size={18} />
-                    {label}
-                  </button>
-                ))}
-              </nav>
+                <div className="space-y-1">
+                  {tabs.map((tab) => {
+                    const Icon = tab.icon;
+                    const selected = activeTab === tab.id;
 
-              <div className="mt-5 rounded-xl bg-blue-50 p-4 dark:bg-blue-950/30">
-                <ShieldCheck
-                  size={22}
-                  className="text-[#2454A6] dark:text-blue-300"
-                />
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(tab.id);
+                          setMessage("");
+                          setError("");
+                        }}
+                        className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition ${
+                          selected
+                            ? "bg-[#10265F]/10 text-[#10265F] dark:bg-[#FF2454]/10 dark:text-[#FF2454]"
+                            : "text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-[#302B36]"
+                        }`}
+                      >
+                        <Icon size={19} />
 
-                <p className="mt-3 text-sm font-bold text-[#10265F] dark:text-white">
-                  Account protection
-                </p>
+                        <div>
+                          <p className="text-sm font-semibold">
+                            {tab.label}
+                          </p>
+                          <p className="mt-0.5 text-xs opacity-70">
+                            {tab.description}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </aside>
 
-                <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-[#B0A5BD]">
-                  Keep your credentials secure and review access regularly.
-                </p>
-              </div>
-            </aside>
-
-            {/* Settings Form */}
-            <form onSubmit={saveSettings} className="space-y-6">
-              {/* PROFILE TAB */}
-              {activeTab === "Profile" && (
-                <>
-                  <section className={cardClass}>
-                    <SectionHeading
-                      icon={User}
-                      title="Profile Information"
-                      description="Update the information associated with your administrator account."
-                    />
-
-                    <div className="mb-6 flex items-center gap-4">
-                      <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-blue-50 text-2xl font-bold text-[#2454A6] dark:bg-blue-950/40 dark:text-blue-300">
-                        SA
-                      </div>
-
-                      <div>
-                        <p className="font-semibold text-[#10265F] dark:text-white">
-                          Profile avatar
-                        </p>
-
-                        <p className="mt-1 text-xs text-slate-500 dark:text-[#B0A5BD]">
-                          Avatar upload can be connected to your storage
-                          service.
-                        </p>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setNotice(
-                              "Avatar upload requires storage integration."
-                            )
-                          }
-                          className="mt-3 inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#10265F] hover:bg-slate-50 dark:border-[#3B3441] dark:text-white dark:hover:bg-[#292530]"
-                        >
-                          <Camera size={15} />
-                          Change avatar
-                        </button>
-                      </div>
+              <section className="min-w-0">
+                {loading ? (
+                  <div className={`${cardClass} flex min-h-72 items-center justify-center`}>
+                    <div className="flex flex-col items-center gap-3">
+                      <LoaderCircle
+                        size={30}
+                        className="animate-spin text-[#2454A6] dark:text-[#FF2454]"
+                      />
+                      <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Loading account settings...
+                      </p>
                     </div>
+                  </div>
+                ) : (
+                  <>
+                    {activeTab === "profile" && (
+                      <div className="space-y-6">
+                        <div className={cardClass}>
+                          <div className="mb-6">
+                            <h2 className="text-lg font-bold text-[#172033] dark:text-white">
+                              Profile Information
+                            </h2>
+                            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                              Update your account's personal information.
+                            </p>
+                          </div>
 
-                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                      <label className="block">
-                        <span className={labelClass}>Full name</span>
-                        <input
-                          value={settings.fullName}
-                          onChange={(e) =>
-                            update("fullName", e.target.value)
-                          }
-                          required
-                          className={inputClass}
-                        />
-                      </label>
+                          <form onSubmit={handleSaveProfile}>
+                            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                              <div className="sm:col-span-2">
+                                <label className={labelClass}>
+                                  Full Name
+                                </label>
+                                <div className="relative">
+                                  <UserRound
+                                    size={18}
+                                    className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
+                                  />
+                                  <input
+                                    type="text"
+                                    name="name"
+                                    value={profile.name}
+                                    onChange={handleProfileChange}
+                                    placeholder="Enter your full name"
+                                    className={`${inputClass} pl-11`}
+                                    maxLength={100}
+                                    required
+                                  />
+                                </div>
+                              </div>
 
-                      <label className="block">
-                        <span className={labelClass}>Email address</span>
+                              <div className="sm:col-span-2">
+                                <label className={labelClass}>
+                                  Email Address
+                                </label>
+                                <div className="relative">
+                                  <Mail
+                                    size={18}
+                                    className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
+                                  />
+                                  <input
+                                    type="email"
+                                    value={profile.email}
+                                    readOnly
+                                    className={`${inputClass} cursor-not-allowed pl-11 opacity-70`}
+                                  />
+                                </div>
+                                <p className="mt-2 text-xs text-gray-400">
+                                  Email address cannot be changed here.
+                                </p>
+                              </div>
 
-                        <span className="relative block">
-                          <Mail
-                            size={17}
-                            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                          />
+                              <div className="sm:col-span-2">
+                                <label className={labelClass}>
+                                  Phone Number
+                                </label>
+                                <div className="relative">
+                                  <Phone
+                                    size={18}
+                                    className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
+                                  />
+                                  <input
+                                    type="tel"
+                                    name="phone"
+                                    value={profile.phone}
+                                    onChange={handleProfileChange}
+                                    placeholder="Enter your phone number"
+                                    className={`${inputClass} pl-11`}
+                                    maxLength={20}
+                                  />
+                                </div>
+                              </div>
+                            </div>
 
-                          <input
-                            type="email"
-                            value={settings.email}
-                            onChange={(e) =>
-                              update("email", e.target.value)
-                            }
-                            required
-                            className={`${inputClass} pl-10`}
-                          />
-                        </span>
-                      </label>
+                            <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] pt-5 dark:border-[#3B3441]">
+                              <button
+                                type="button"
+                                onClick={loadSettings}
+                                className={secondaryButtonClass}
+                                disabled={loading || savingProfile}
+                              >
+                                <RefreshCw size={16} />
+                                Reset
+                              </button>
 
-                      <label className="block">
-                        <span className={labelClass}>Phone number</span>
+                              <button
+                                type="submit"
+                                className={buttonClass}
+                                disabled={savingProfile}
+                              >
+                                {savingProfile ? (
+                                  <LoaderCircle
+                                    size={17}
+                                    className="animate-spin"
+                                  />
+                                ) : (
+                                  <Save size={17} />
+                                )}
+                                {savingProfile ? "Saving..." : "Save Changes"}
+                              </button>
+                            </div>
+                          </form>
+                        </div>
 
-                        <span className="relative block">
-                          <Smartphone
-                            size={17}
-                            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                          />
+                        <div className={cardClass}>
+                          <h2 className="text-lg font-bold text-[#172033] dark:text-white">
+                            Account Information
+                          </h2>
 
-                          <input
-                            value={settings.phone}
-                            onChange={(e) =>
-                              update("phone", e.target.value)
-                            }
-                            className={`${inputClass} pl-10`}
-                          />
-                        </span>
-                      </label>
+                          <div className="mt-4 space-y-1">
+                            <div className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] py-4 dark:border-[#3B3441]">
+                              <div className="flex items-center gap-3">
+                                <ShieldCheck
+                                  size={18}
+                                  className="text-gray-400"
+                                />
+                                <span className="text-sm text-gray-600 dark:text-gray-400">
+                                  Account Role
+                                </span>
+                              </div>
+                              <span className="text-sm font-semibold text-[#172033] dark:text-white">
+                                {profile.platformRole || "SUPER_ADMIN"}
+                              </span>
+                            </div>
 
-                      <label className="block">
-                        <span className={labelClass}>Time zone</span>
+                            <div className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] py-4 dark:border-[#3B3441]">
+                              <div className="flex items-center gap-3">
+                                <CalendarDays
+                                  size={18}
+                                  className="text-gray-400"
+                                />
+                                <span className="text-sm text-gray-600 dark:text-gray-400">
+                                  Member Since
+                                </span>
+                              </div>
+                              <span className="text-sm font-semibold text-[#172033] dark:text-white">
+                                {formatDate(profile.createdAt)}
+                              </span>
+                            </div>
 
-                        <select
-                          value={settings.timezone}
-                          onChange={(e) =>
-                            update("timezone", e.target.value)
-                          }
-                          className={selectClass}
-                        >
-                          <option value="Asia/Kolkata">
-                            India Standard Time (IST)
-                          </option>
-                          <option value="UTC">UTC</option>
-                          <option value="Europe/London">London</option>
-                          <option value="America/New_York">
-                            New York
-                          </option>
-                        </select>
-                      </label>
-
-                      <label className="block sm:col-span-2">
-                        <span className={labelClass}>Language</span>
-
-                        <select
-                          value={settings.language}
-                          onChange={(e) =>
-                            update("language", e.target.value)
-                          }
-                          className={selectClass}
-                        >
-                          <option>English</option>
-                          <option>Hindi</option>
-                        </select>
-                      </label>
-                    </div>
-                  </section>
-                </>
-              )}
-
-              {/* SECURITY TAB */}
-              {activeTab === "Security" && (
-                <>
-                  <section className={cardClass}>
-                    <SectionHeading
-                      icon={LockKeyhole}
-                      title="Change Password"
-                      description="Use a strong password to protect your administrator account."
-                    />
-
-                    <div className="space-y-4">
-                      {[
-                        {
-                          label: "Current password",
-                          value: currentPassword,
-                          setValue: setCurrentPassword,
-                        },
-                        {
-                          label: "New password",
-                          value: newPassword,
-                          setValue: setNewPassword,
-                        },
-                        {
-                          label: "Confirm new password",
-                          value: confirmPassword,
-                          setValue: setConfirmPassword,
-                        },
-                      ].map((field) => (
-                        <label key={field.label} className="block">
-                          <span className={labelClass}>{field.label}</span>
-
-                          <span className="relative block">
-                            <KeyRound
-                              size={17}
-                              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                            />
-
-                            <input
-                              type={showPassword ? "text" : "password"}
-                              value={field.value}
-                              onChange={(e) =>
-                                field.setValue(e.target.value)
+                            <StatusItem
+                              label="Email Verification"
+                              value={
+                                profile.emailVerified
+                                  ? "Verified"
+                                  : "Not Verified"
                               }
-                              minLength={8}
-                              required
-                              className={`${inputClass} pl-10 pr-12`}
+                              positive={profile.emailVerified}
                             />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeTab === "security" && (
+                      <div className="space-y-6">
+                        <div className={cardClass}>
+                          <div className="mb-6">
+                            <h2 className="text-lg font-bold text-[#172033] dark:text-white">
+                              Change Password
+                            </h2>
+                            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                              Use a strong password to protect your account.
+                            </p>
+                          </div>
+
+                          <form
+                            onSubmit={handlePasswordChange}
+                            className="space-y-5"
+                          >
+                            <div>
+                              <label className={labelClass}>
+                                Current Password
+                              </label>
+                              <div className="relative">
+                                <LockKeyhole
+                                  size={18}
+                                  className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
+                                />
+                                <input
+                                  type={showCurrentPassword ? "text" : "password"}
+                                  value={passwords.currentPassword}
+                                  onChange={(event) =>
+                                    setPasswords((previous) => ({
+                                      ...previous,
+                                      currentPassword: event.target.value,
+                                    }))
+                                  }
+                                  placeholder="Enter current password"
+                                  className={`${inputClass} pl-11 pr-12`}
+                                  autoComplete="current-password"
+                                  required
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShowCurrentPassword((value) => !value)
+                                  }
+                                  className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400"
+                                  aria-label="Toggle current password visibility"
+                                >
+                                  {showCurrentPassword ? (
+                                    <EyeOff size={18} />
+                                  ) : (
+                                    <Eye size={18} />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className={labelClass}>
+                                New Password
+                              </label>
+                              <div className="relative">
+                                <LockKeyhole
+                                  size={18}
+                                  className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
+                                />
+                                <input
+                                  type={showNewPassword ? "text" : "password"}
+                                  value={passwords.newPassword}
+                                  onChange={(event) =>
+                                    setPasswords((previous) => ({
+                                      ...previous,
+                                      newPassword: event.target.value,
+                                    }))
+                                  }
+                                  placeholder="Enter new password"
+                                  className={`${inputClass} pl-11 pr-12`}
+                                  autoComplete="new-password"
+                                  minLength={8}
+                                  required
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShowNewPassword((value) => !value)
+                                  }
+                                  className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400"
+                                  aria-label="Toggle new password visibility"
+                                >
+                                  {showNewPassword ? (
+                                    <EyeOff size={18} />
+                                  ) : (
+                                    <Eye size={18} />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className={labelClass}>
+                                Confirm New Password
+                              </label>
+                              <div className="relative">
+                                <LockKeyhole
+                                  size={18}
+                                  className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
+                                />
+                                <input
+                                  type={showConfirmPassword ? "text" : "password"}
+                                  value={passwords.confirmPassword}
+                                  onChange={(event) =>
+                                    setPasswords((previous) => ({
+                                      ...previous,
+                                      confirmPassword: event.target.value,
+                                    }))
+                                  }
+                                  placeholder="Confirm new password"
+                                  className={`${inputClass} pl-11 pr-12`}
+                                  autoComplete="new-password"
+                                  required
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShowConfirmPassword((value) => !value)
+                                  }
+                                  className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400"
+                                  aria-label="Toggle confirm password visibility"
+                                >
+                                  {showConfirmPassword ? (
+                                    <EyeOff size={18} />
+                                  ) : (
+                                    <Eye size={18} />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="flex justify-end border-t border-[#E5E7EB] pt-5 dark:border-[#3B3441]">
+                              <button
+                                type="submit"
+                                className={buttonClass}
+                                disabled={changingPassword}
+                              >
+                                {changingPassword ? (
+                                  <LoaderCircle
+                                    size={17}
+                                    className="animate-spin"
+                                  />
+                                ) : (
+                                  <LockKeyhole size={17} />
+                                )}
+                                {changingPassword
+                                  ? "Updating..."
+                                  : "Update Password"}
+                              </button>
+                            </div>
+                          </form>
+                        </div>
+
+                        <div className={cardClass}>
+                          <div className="mb-5">
+                            <h2 className="text-lg font-bold text-[#172033] dark:text-white">
+                              Account Security
+                            </h2>
+                            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                              Current security information from your account.
+                            </p>
+                          </div>
+
+                          <div>
+                            <StatusItem
+                              label="Account Status"
+                              value={
+                                security?.accountActive
+                                  ? "Active"
+                                  : "Inactive"
+                              }
+                              positive={Boolean(security?.accountActive)}
+                            />
+
+                            <StatusItem
+                              label="Email Verification"
+                              value={
+                                security?.emailVerified
+                                  ? "Verified"
+                                  : "Not Verified"
+                              }
+                              positive={Boolean(security?.emailVerified)}
+                            />
+
+                            <div className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] py-4 dark:border-[#3B3441]">
+                              <div className="flex items-center gap-3">
+                                <Monitor
+                                  size={18}
+                                  className="text-gray-400"
+                                />
+                                <span className="text-sm text-gray-600 dark:text-gray-400">
+                                  Active Sessions
+                                </span>
+                              </div>
+                              <span className="text-sm font-semibold text-[#172033] dark:text-white">
+                                {security?.activeRefreshSessions ?? "—"}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-4 py-4">
+                              <div className="flex items-center gap-3">
+                                <CalendarDays
+                                  size={18}
+                                  className="text-gray-400"
+                                />
+                                <span className="text-sm text-gray-600 dark:text-gray-400">
+                                  Account Created
+                                </span>
+                              </div>
+                              <span className="text-sm font-semibold text-[#172033] dark:text-white">
+                                {formatDate(security?.createdAt)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={loadSettings}
+                            className={secondaryButtonClass}
+                          >
+                            <RefreshCw size={16} />
+                            Refresh Security Information
+                          </button>
+                        </div>
+
+                        <div className={`${cardClass} border-red-200 dark:border-red-900/40`}>
+                          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                            <div>
+                              <h2 className="text-lg font-bold text-[#172033] dark:text-white">
+                                Sign Out
+                              </h2>
+                              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                                Sign out of your Super Admin account.
+                              </p>
+                            </div>
 
                             <button
                               type="button"
-                              onClick={() =>
-                                setShowPassword(!showPassword)
-                              }
-                              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white"
-                              aria-label={
-                                showPassword
-                                  ? "Hide passwords"
-                                  : "Show passwords"
-                              }
+                              onClick={handleLogout}
+                              disabled={loggingOut}
+                              className="inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 px-5 py-3 text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-60 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-900/10"
                             >
-                              {showPassword ? (
-                                <EyeOff size={17} />
+                              {loggingOut ? (
+                                <LoaderCircle
+                                  size={17}
+                                  className="animate-spin"
+                                />
                               ) : (
-                                <Eye size={17} />
+                                <LogOut size={17} />
                               )}
+                              {loggingOut ? "Signing Out..." : "Logout"}
                             </button>
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-
-                    <p className="mt-4 text-xs text-slate-500 dark:text-[#B0A5BD]">
-                      Password changes must be validated and saved by your
-                      backend.
-                    </p>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!currentPassword) {
-                          setError("Please enter your current password.");
-                          setNotice("");
-                        } else if (newPassword.length < 8) {
-                          setError(
-                            "New password must contain at least 8 characters."
-                          );
-                          setNotice("");
-                        } else if (newPassword !== confirmPassword) {
-                          setError(
-                            "New password and confirmation do not match."
-                          );
-                          setNotice("");
-                        } else {
-                          setError("");
-                          setNotice(
-                            "Password form validated. Connect the password API to apply the change."
-                          );
-                        }
-                      }}
-                      className="mt-5 rounded-xl bg-[#10265F] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1B397D] dark:bg-[#FF2454] dark:hover:bg-[#E51E49]"
-                    >
-                      Validate password change
-                    </button>
-                  </section>
-
-                  <section className={cardClass}>
-                    <SectionHeading
-                      icon={ShieldCheck}
-                      title="Session Security"
-                      description="Configure how long an administrator session can remain inactive."
-                    />
-
-                    <label className="block max-w-sm">
-                      <span className={labelClass}>Session timeout</span>
-
-                      <select
-                        value={settings.sessionTimeout}
-                        onChange={(e) =>
-                          update("sessionTimeout", e.target.value)
-                        }
-                        className={selectClass}
-                      >
-                        <option value="15">15 minutes</option>
-                        <option value="30">30 minutes</option>
-                        <option value="60">60 minutes</option>
-                        <option value="120">2 hours</option>
-                      </select>
-                    </label>
-                  </section>
-                </>
-              )}
-
-              {/* NOTIFICATIONS TAB */}
-              {activeTab === "Notifications" && (
-                <section className={cardClass}>
-                  <SectionHeading
-                    icon={Bell}
-                    title="Notification Preferences"
-                    description="Choose which platform updates you want to receive."
-                  />
-
-                  <SettingRow
-                    title="Email notifications"
-                    description="Receive important platform updates by email."
-                    checked={settings.emailNotifications}
-                    onChange={(v) => update("emailNotifications", v)}
-                  />
-
-                  <SettingRow
-                    title="Security alerts"
-                    description="Get alerts for suspicious activity and repeated login failures."
-                    checked={settings.securityAlerts}
-                    onChange={(v) => update("securityAlerts", v)}
-                  />
-
-                  <SettingRow
-                    title="Payment alerts"
-                    description="Receive notifications for payments, refunds and subscription issues."
-                    checked={settings.paymentAlerts}
-                    onChange={(v) => update("paymentAlerts", v)}
-                  />
-
-                  <SettingRow
-                    title="Weekly platform report"
-                    description="Receive a weekly summary of users, institutes and usage."
-                    checked={settings.weeklyReports}
-                    onChange={(v) => update("weeklyReports", v)}
-                  />
-                </section>
-              )}
-
-              {/* PLATFORM TAB */}
-              {activeTab === "Platform" && (
-                <>
-                  <section className={cardClass}>
-                    <SectionHeading
-                      icon={Globe}
-                      title="Platform Configuration"
-                      description="Manage selected global settings for the Equilx IELTS platform."
-                    />
-
-                    <SettingRow
-                      title="Maintenance mode"
-                      description="When enabled, restrict normal platform access during maintenance."
-                      checked={settings.maintenanceMode}
-                      onChange={(v) => update("maintenanceMode", v)}
-                    />
-
-                    <SettingRow
-                      title="Allow new registrations"
-                      description="Allow new users and institutes to register."
-                      checked={settings.allowRegistration}
-                      onChange={(v) => update("allowRegistration", v)}
-                    />
-                  </section>
-
-                  <section className={cardClass}>
-                    <SectionHeading
-                      icon={Database}
-                      title="Platform Operations"
-                      description="Review operational tools available to administrators."
-                    />
-
-                    <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-100 p-4 dark:border-[#3B3441] sm:flex-row sm:items-center">
-                      <div className="flex items-start gap-3">
-                        <div className="rounded-xl bg-blue-50 p-2.5 text-[#2454A6] dark:bg-blue-950/40 dark:text-blue-300">
-                          <RefreshCw size={20} />
-                        </div>
-
-                        <div>
-                          <p className="font-semibold text-[#10265F] dark:text-white">
-                            Refresh configuration
-                          </p>
-
-                          <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-[#B0A5BD]">
-                            Recheck the settings currently shown in this
-                            page.
-                          </p>
+                          </div>
                         </div>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSettings({ ...settings });
-                          setNotice(
-                            "Current settings refreshed in this demo."
-                          );
-                          setError("");
-                        }}
-                        className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-[#10265F] hover:bg-slate-50 dark:border-[#3B3441] dark:text-white dark:hover:bg-[#292530]"
-                      >
-                        Refresh
-                      </button>
-                    </div>
-
-                    <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/30">
-                      <ShieldCheck
-                        size={19}
-                        className="mt-0.5 shrink-0 text-amber-700 dark:text-amber-300"
-                      />
-
-                      <p className="text-xs leading-5 text-amber-800 dark:text-amber-200">
-                        Maintenance mode and registration settings should
-                        only be enforced after server-side authorization
-                        and validation.
-                      </p>
-                    </div>
-                  </section>
-                </>
-              )}
-
-              {/* SAVE SETTINGS */}
-              <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27] sm:flex-row sm:items-center sm:px-6">
-                <p className="text-xs text-slate-500 dark:text-[#B0A5BD]">
-                  <Clock size={14} className="mr-1 inline" />
-                  Changes in this demo are held in component state only.
-                </p>
-
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSettings(initialSettings);
-                      setCurrentPassword("");
-                      setNewPassword("");
-                      setConfirmPassword("");
-                      setNotice("");
-                      setError("");
-                    }}
-                    className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-[#3B3441] dark:text-[#D0C7D8] dark:hover:bg-[#292530]"
-                  >
-                    Reset
-                  </button>
-
-                  <button
-                    type="submit"
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#10265F] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1B397D] dark:bg-[#FF2454] dark:hover:bg-[#E51E49]"
-                  >
-                    <Save size={16} />
-                    Save changes
-                  </button>
-                </div>
-              </div>
-            </form>
+                    )}
+                  </>
+                )}
+              </section>
+            </div>
           </div>
         </main>
       </div>
     </div>
   );
-}
+};
+
+export default SuperAdminSettings;

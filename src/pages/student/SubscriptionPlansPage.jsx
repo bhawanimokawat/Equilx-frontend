@@ -1,112 +1,126 @@
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
 import StudentLayout from "./StudentLayout";
+
 import {
-  Check,
+  CreditCard,
   Crown,
-  Sparkles,
+  Zap,
+  Check,
+  CalendarDays,
+  Users,
   ShieldCheck,
-  Brain,
-  BookOpen,
-  Headphones,
-  BarChart3,
-  MessageCircle,
-  ArrowRight,
+  Sparkles,
+  ArrowUpRight,
+  AlertCircle,
   CheckCircle2,
-  LockKeyhole,
-  HelpCircle,
-  ChevronDown,
-  LoaderCircle,
+  X,
+  Loader2,
+  Clock,
   RefreshCw,
 } from "lucide-react";
-import subscriptionService from "../../services/subscriptionService";
 
-// ======================================================
-// STATIC PRESENTATION CONTENT
-// Plan information itself comes from the backend.
-// ======================================================
+import subscriptionService from "../../services/student/subscriptionService";
 
-const benefits = [
-  {
-    icon: Brain,
-    title: "AI-powered feedback",
-    description: "Understand your strengths and areas to improve.",
-    bg: "bg-[#FFF0F3]",
-    color: "text-[#FF2454]",
-  },
-  {
-    icon: BarChart3,
-    title: "Track your progress",
-    description: "Monitor your practice performance over time.",
-    bg: "bg-[#EAF4FF]",
-    color: "text-[#1680E8]",
-  },
-  {
-    icon: Headphones,
-    title: "Speaking practice",
-    description: "Build confidence with structured speaking practice.",
-    bg: "bg-[#E5F9F1]",
-    color: "text-[#00A879]",
-  },
-  {
-    icon: BookOpen,
-    title: "Learning resources",
-    description: "Access resources to support IELTS preparation.",
-    bg: "bg-[#F1EAFE]",
-    color: "text-[#8653D6]",
-  },
-];
-
-const faqs = [
-  {
-    question: "What is included in the Free plan?",
-    answer:
-      "The Free plan is a starting point for IELTS preparation. Your available mock tests, practice tests and study materials are determined by the features enabled for your account.",
-  },
-  {
-    question: "What is included in Student Pro?",
-    answer:
-      "Student Pro is the paid individual plan. Its features and duration are displayed from the active plan configuration.",
-  },
-  {
-    question: "How do I upgrade my plan?",
-    answer:
-      "Choose Student Pro and continue to secure checkout. Your subscription is updated after the payment process is confirmed by the payment provider.",
-  },
-  {
-    question: "Can I purchase an institute plan here?",
-    answer:
-      "Institute plans are intended for coaching institutes. Contact the Equilx team to discuss institute subscriptions and setup.",
-  },
-];
-
-// ======================================================
+// --------------------------------------------------
 // HELPERS
-// ======================================================
+// --------------------------------------------------
 
-const formatPrice = (value) => {
-  const amount = Number(value || 0);
+const getPayload = (response) =>
+  response?.data?.data ?? response?.data ?? response;
 
-  if (!Number.isFinite(amount)) return "₹0";
-
-  return `₹${amount.toLocaleString("en-IN", {
-    maximumFractionDigits: 2,
-  })}`;
+const getList = (payload) => {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.items)) return payload.items;
+  if (Array.isArray(payload?.plans)) return payload.plans;
+  return [];
 };
 
-const getPlanCode = (plan) => String(plan?.code || "").toUpperCase();
+const formatCurrency = (amount, currency = "INR") => {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 2,
+  }).format(Number(amount ?? 0));
+};
+
+const formatDate = (date) => {
+  if (!date) return "Not available";
+
+  const parsedDate = new Date(date);
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    return "Not available";
+  }
+
+  return parsedDate.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+const getPlanPrice = (plan) => {
+  return Number(
+    plan?.version?.priceInclGst ??
+      plan?.version?.price ??
+      0
+  );
+};
 
 const getPlanDuration = (plan) => {
-  const months = Number(plan?.version?.durationMonths || 0);
-
-  if (!months) return "No expiry";
-  if (months === 1) return "1 month";
-
-  return `${months} months`;
+  return Number(plan?.version?.durationMonths ?? 1);
 };
 
-const loadRazorpayScript = () =>
-  new Promise((resolve) => {
+const getPlanIcon = (code = "") => {
+  const value = String(code).toLowerCase();
+
+  if (value.includes("pro")) return Crown;
+  if (value.includes("free")) return Zap;
+
+  return Sparkles;
+};
+
+const getStatusLabel = (status) => {
+  if (!status) return "Not subscribed";
+
+  return String(status)
+    .replaceAll("_", " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const getSubscriptionData = (payload) => {
+  return (
+    payload?.subscription ??
+    payload?.currentSubscription ??
+    payload ??
+    null
+  );
+};
+
+const getIdempotencyKey = () => {
+  if (globalThis.crypto?.randomUUID) {
+    return globalThis.crypto.randomUUID();
+  }
+
+  return `equilx-${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2)}`;
+};
+
+// --------------------------------------------------
+// RAZORPAY SCRIPT
+// --------------------------------------------------
+
+const loadRazorpayScript = () => {
+  return new Promise((resolve) => {
     if (window.Razorpay) {
       resolve(true);
       return;
@@ -117,75 +131,351 @@ const loadRazorpayScript = () =>
     );
 
     if (existingScript) {
-      existingScript.addEventListener("load", () => resolve(true), {
-        once: true,
-      });
-      existingScript.addEventListener("error", () => resolve(false), {
-        once: true,
-      });
+      existingScript.addEventListener("load", () =>
+        resolve(Boolean(window.Razorpay))
+      );
+
+      existingScript.addEventListener("error", () => resolve(false));
       return;
     }
 
     const script = document.createElement("script");
+
     script.src = "https://checkout.razorpay.com/v1/checkout.js";
     script.async = true;
 
-    script.onload = () => resolve(true);
+    script.onload = () => resolve(Boolean(window.Razorpay));
     script.onerror = () => resolve(false);
 
     document.body.appendChild(script);
   });
+};
 
-const getApiErrorMessage = (error) =>
-  error?.message || "Something went wrong. Please try again.";
+// --------------------------------------------------
+// STAT CARD
+// --------------------------------------------------
 
-// ======================================================
+function StatCard({ title, value, note, icon: Icon, color }) {
+  const colors = {
+    blue: "bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400",
+    pink: "bg-rose-50 text-rose-500 dark:bg-rose-950/40 dark:text-rose-400",
+    purple:
+      "bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400",
+    green:
+      "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400",
+  };
+
+  return (
+    <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm text-slate-500 dark:text-[#B0A5BD]">
+            {title}
+          </p>
+
+          <h2 className="mt-2 break-words text-2xl font-extrabold text-[#10265F] dark:text-[#E8E2EF]">
+            {value}
+          </h2>
+
+          <p className="mt-2 text-xs text-slate-400 dark:text-[#91899B]">
+            {note}
+          </p>
+        </div>
+
+        <div
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+            colors[color] || colors.blue
+          }`}
+        >
+          <Icon size={22} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// --------------------------------------------------
+// PLAN CARD
+// --------------------------------------------------
+
+function PlanCard({
+  plan,
+  currentPlanCode,
+  onSelect,
+  loading,
+}) {
+  const Icon = getPlanIcon(plan.code);
+
+  const isCurrent =
+    currentPlanCode &&
+    String(currentPlanCode).toLowerCase() ===
+      String(plan.code).toLowerCase();
+
+  const isPro = String(plan.code).toLowerCase().includes("pro");
+
+  const price = getPlanPrice(plan);
+  const duration = getPlanDuration(plan);
+
+  return (
+    <div
+      className={`relative flex h-full flex-col rounded-2xl border bg-white p-5 shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-md dark:bg-[#211E27] ${
+        isPro
+          ? "border-[#FF4778] ring-1 ring-[#FF4778]/20"
+          : "border-slate-100 dark:border-[#3B3441]"
+      }`}
+    >
+      {isPro && (
+        <span className="absolute right-4 top-4 rounded-full bg-rose-50 px-3 py-1 text-[10px] font-bold tracking-wide text-[#FF2454] dark:bg-rose-950/40 dark:text-rose-300">
+          POPULAR
+        </span>
+      )}
+
+      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-[#FF2454] dark:bg-rose-950/40">
+        <Icon size={24} />
+      </div>
+
+      <h3 className="mt-4 text-xl font-extrabold text-[#10265F] dark:text-[#E8E2EF]">
+        {plan.name}
+      </h3>
+
+      <p className="mt-2 min-h-10 text-xs leading-5 text-slate-500 dark:text-[#B0A5BD]">
+        {plan.description || "Choose a plan that fits your IELTS preparation."}
+      </p>
+
+      <div className="mt-5 flex flex-wrap items-end gap-1">
+        <span className="text-3xl font-extrabold text-[#10265F] dark:text-[#E8E2EF]">
+          {formatCurrency(price, plan.version?.currency || "INR")}
+        </span>
+
+        <span className="pb-1 text-xs text-slate-400 dark:text-[#91899B]">
+          / {duration} month{duration > 1 ? "s" : ""}
+        </span>
+      </div>
+
+      <div className="mt-4 flex items-center gap-2 rounded-xl bg-slate-50 p-3 dark:bg-[#19171E]">
+        <CalendarDays size={17} className="shrink-0 text-[#FF4778]" />
+
+        <span className="text-sm font-semibold text-[#10265F] dark:text-[#E8E2EF]">
+          {duration} month subscription
+        </span>
+      </div>
+
+      <div className="my-5 h-px bg-slate-100 dark:bg-[#3B3441]" />
+
+      <p className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-[#91899B]">
+        Plan benefits
+      </p>
+
+      <ul className="flex-1 space-y-3">
+        <li className="flex items-start gap-2 text-xs text-slate-600 dark:text-[#B0A5BD]">
+          <Check
+            size={15}
+            className="mt-0.5 shrink-0 text-emerald-500"
+          />
+          IELTS practice access
+        </li>
+
+        <li className="flex items-start gap-2 text-xs text-slate-600 dark:text-[#B0A5BD]">
+          <Check
+            size={15}
+            className="mt-0.5 shrink-0 text-emerald-500"
+          />
+          {duration} month plan validity
+        </li>
+
+        <li className="flex items-start gap-2 text-xs text-slate-600 dark:text-[#B0A5BD]">
+          <Check
+            size={15}
+            className="mt-0.5 shrink-0 text-emerald-500"
+          />
+          Secure subscription management
+        </li>
+
+        {isPro && (
+          <li className="flex items-start gap-2 text-xs text-slate-600 dark:text-[#B0A5BD]">
+            <Check
+              size={15}
+              className="mt-0.5 shrink-0 text-emerald-500"
+            />
+            Premium learning features
+          </li>
+        )}
+      </ul>
+
+      <button
+        type="button"
+        disabled={isCurrent || loading}
+        onClick={() => onSelect(plan)}
+        className={`mt-6 w-full rounded-xl py-3 text-sm font-semibold transition ${
+          isCurrent
+            ? "cursor-default border border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-400"
+            : "bg-[#FF2454] text-white hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
+        }`}
+      >
+        {isCurrent
+          ? "Current Plan"
+          : loading
+            ? "Please wait..."
+            : "Choose Plan"}
+      </button>
+    </div>
+  );
+}
+
+// --------------------------------------------------
+// PLAN CONFIRMATION MODAL
+// --------------------------------------------------
+
+function PlanModal({ plan, onClose, onConfirm, loading }) {
+  if (!plan) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#10265F]/40 p-4 backdrop-blur-sm dark:bg-black/70">
+      <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl dark:border-[#3B3441] dark:bg-[#211E27]">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-[#10265F] dark:text-[#E8E2EF]">
+              Confirm Subscription
+            </h2>
+
+            <p className="mt-1 text-sm text-slate-500 dark:text-[#B0A5BD]">
+              Review your selected plan before continuing.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50 dark:text-[#B0A5BD] dark:hover:bg-[#302B36]"
+          >
+            <X size={19} />
+          </button>
+        </div>
+
+        <div className="mt-5 rounded-xl border border-slate-100 bg-slate-50 p-4 dark:border-[#3B3441] dark:bg-[#19171E]">
+          <p className="text-sm font-semibold text-[#10265F] dark:text-[#E8E2EF]">
+            {plan.name} Plan
+          </p>
+
+          <p className="mt-2 text-2xl font-extrabold text-[#10265F] dark:text-[#E8E2EF]">
+            {formatCurrency(
+              getPlanPrice(plan),
+              plan.version?.currency || "INR"
+            )}
+          </p>
+
+          <p className="mt-2 text-xs text-slate-500 dark:text-[#B0A5BD]">
+            Duration: {getPlanDuration(plan)} month(s)
+          </p>
+        </div>
+
+        <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-100 bg-amber-50 p-3 dark:border-amber-900/50 dark:bg-amber-950/25">
+          <AlertCircle
+            size={17}
+            className="mt-0.5 shrink-0 text-amber-600"
+          />
+
+          <p className="text-xs leading-5 text-amber-700 dark:text-amber-300">
+            Your subscription will become active only after successful payment
+            verification and backend activation.
+          </p>
+        </div>
+
+        <div className="mt-6 flex gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="flex-1 rounded-xl border border-slate-200 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-[#3B3441] dark:text-[#B0A5BD] dark:hover:bg-[#302B36]"
+          >
+            Cancel
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onConfirm(plan)}
+            disabled={loading}
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#FF2454] py-3 text-sm font-semibold text-white hover:bg-rose-600 disabled:opacity-60"
+          >
+            {loading ? (
+              <>
+                <Loader2 size={16} className="animate-spin" />
+                Processing...
+              </>
+            ) : (
+              "Continue to Payment"
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// --------------------------------------------------
 // MAIN COMPONENT
-// ======================================================
+// --------------------------------------------------
 
 export default function SubscriptionPlansPage() {
   const [plans, setPlans] = useState([]);
-  const [currentSubscription, setCurrentSubscription] = useState(null);
+  const [subscription, setSubscription] = useState(null);
 
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [processingPlan, setProcessingPlan] = useState("");
+  const [paymentLoading, setPaymentLoading] = useState(false);
 
+  const [planModal, setPlanModal] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
-  const [openFaq, setOpenFaq] = useState(0);
+  // ------------------------------------------------
+  // LOAD SUBSCRIPTION DATA
+  // ------------------------------------------------
 
-  // ----------------------------------------------------
-  // LOAD PLANS AND CURRENT SUBSCRIPTION
-  // ----------------------------------------------------
-
-  const loadSubscriptionData = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
+  const loadSubscriptionData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
 
     setError("");
 
     try {
-      const [plansResponse, subscriptionResponse] = await Promise.all([
+      const results = await Promise.allSettled([
         subscriptionService.getPlans(),
         subscriptionService.getMySubscription(),
       ]);
 
-      const receivedPlans = Array.isArray(plansResponse?.data)
-        ? plansResponse.data
-        : [];
+      const [plansResult, subscriptionResult] = results;
 
-      setPlans(receivedPlans);
-      setCurrentSubscription(subscriptionResponse?.data || null);
+      if (plansResult.status === "fulfilled") {
+        const payload = getPayload(plansResult.value);
+
+        const individualPlans = getList(payload).filter(
+          (plan) =>
+            !plan.ownerType ||
+            plan.ownerType === "INDIVIDUAL"
+        );
+
+        setPlans(individualPlans);
+      } else {
+        console.error("Plans loading error:", plansResult.reason);
+        setError("Unable to load available plans.");
+      }
+
+      if (subscriptionResult.status === "fulfilled") {
+        const payload = getPayload(subscriptionResult.value);
+        setSubscription(getSubscriptionData(payload));
+      } else {
+        console.error(
+          "Subscription loading error:",
+          subscriptionResult.reason
+        );
+
+        setSubscription(null);
+      }
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      console.error("Subscription data error:", err);
+      setError("Unable to load subscription information.");
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
   }, []);
 
@@ -193,776 +483,554 @@ export default function SubscriptionPlansPage() {
     loadSubscriptionData();
   }, [loadSubscriptionData]);
 
-  // ----------------------------------------------------
-  // CURRENT PLAN
-  // ----------------------------------------------------
+  // ------------------------------------------------
+  // CURRENT PLAN DETAILS
+  // ------------------------------------------------
 
-  const currentPlanCode = useMemo(() => {
-    const subscriptionCode = currentSubscription?.plan?.code;
+  const currentPlanCode =
+    subscription?.plan?.code ??
+    subscription?.planCode ??
+    "";
 
-    // The subscription endpoint returns null when no active
-    // paid personal subscription exists. In that case the
-    // page treats the user's starting tier as Free.
-    return subscriptionCode
-      ? String(subscriptionCode).toUpperCase()
-      : "FREE";
-  }, [currentSubscription]);
+  const currentPlanName =
+    subscription?.plan?.name ??
+    subscription?.planName ??
+    "No Active Plan";
 
-  const isCurrentPlan = (plan) =>
-    getPlanCode(plan) === currentPlanCode;
+  const subscriptionStatus =
+    subscription?.status ?? "NOT_SUBSCRIBED";
 
-  // ----------------------------------------------------
-  // NORMALIZE API PLAN DATA
-  // ----------------------------------------------------
+  const isSubscriptionActive =
+    String(subscriptionStatus).toUpperCase() === "ACTIVE";
 
-  const normalizedPlans = useMemo(() => {
-    const freePlan = plans.find(
-      (plan) => getPlanCode(plan) === "FREE"
+  const activePlan = useMemo(() => {
+    return (
+      plans.find(
+        (plan) =>
+          String(plan.code).toLowerCase() ===
+          String(currentPlanCode).toLowerCase()
+      ) || null
     );
+  }, [plans, currentPlanCode]);
 
-    const studentProPlan = plans.find(
-      (plan) => getPlanCode(plan) === "STUDENT_PRO"
-    );
+  const currentPrice = Number(
+    subscription?.planVersion?.priceInclGst ??
+      subscription?.planVersion?.price ??
+      activePlan?.version?.priceInclGst ??
+      activePlan?.version?.price ??
+      0
+  );
 
-    const freeCard = freePlan
-      ? {
-          ...freePlan,
-          displayName: "Free",
-          displayDescription:
-            "A simple way to start building your IELTS routine.",
-          displayFeatures: [
-            "2 full mock tests",
-            "8 practice tests",
-            "All available study materials",
-          ],
-          displayPrice: freePlan.version?.priceInclGst ?? 0,
-          displayDuration: "No expiry",
-          cardType: "free",
-        }
-      : null;
+  const currency =
+    subscription?.planVersion?.currency ??
+    activePlan?.version?.currency ??
+    "INR";
 
-    const studentProCard = studentProPlan
-      ? {
-          ...studentProPlan,
-          displayName: "Student Pro",
-          displayDescription:
-            "For independent learners ready to go deeper.",
-          displayFeatures: [
-            "Full test library",
-            "AI Writing feedback",
-            "AI Speaking feedback",
-            "Progress reports",
-          ],
-          displayPrice: studentProPlan.version?.priceInclGst ?? 0,
-          displayDuration: getPlanDuration(studentProPlan),
-          cardType: "student",
-        }
-      : null;
+  const startDate = subscription?.startsAt;
+  const endDate = subscription?.endsAt;
 
-    const institute6 = {
-      id: "institute-6m-display",
-      code: "INSTITUTE_6_MONTH",
-      displayName: "Institute 6M",
-      displayDescription:
-        "A connected workspace for coaching institutes.",
-      displayPrice: 12000,
-      displayDuration: "6 months",
-      displayFeatures: [
-        "Trainer and student management",
-        "Batches and assignments",
-        "Human Writing grading",
-        "Live Speaking, chat and CRM",
-      ],
-      cardType: "institute",
-    };
+  const currentDuration =
+    subscription?.planVersion?.durationMonths ??
+    activePlan?.version?.durationMonths ??
+    1;
 
-    const institute12 = {
-      id: "institute-12m-display",
-      code: "INSTITUTE_12_MONTH",
-      displayName: "Institute 12M",
-      displayDescription:
-        "Institute workflows for a full year.",
-      displayPrice: 17000,
-      displayDuration: "12 months",
-      displayFeatures: [
-        "Everything in Institute 6M",
-        "Trainer and batch workflows",
-        "Institute reports",
-        "CRM and communication tools",
-      ],
-      cardType: "institute",
-    };
+  // ------------------------------------------------
+  // PAYMENT FLOW
+  // ------------------------------------------------
 
-    return [
-      freeCard,
-      studentProCard,
-      institute6,
-      institute12,
-    ].filter(Boolean);
-  }, [plans]);
-
-  // ----------------------------------------------------
-  // PAYMENT FLOW - STUDENT PRO
-  // ----------------------------------------------------
-
-  const handleStudentProPurchase = async (plan) => {
+  const confirmPlan = async (plan) => {
     if (!plan?.version?.id) {
-      setNotice(
-        "The Student Pro plan version is not available right now. Please refresh and try again."
-      );
+      setNotice({
+        type: "error",
+        message: "Selected plan does not have a valid plan version.",
+      });
       return;
     }
 
-    if (isCurrentPlan(plan)) {
-      setNotice("You are already using this plan.");
-      return;
-    }
-
-    setProcessingPlan(plan.id);
-    setNotice("");
-    setError("");
+    setPaymentLoading(true);
+    setNotice(null);
 
     try {
       const scriptLoaded = await loadRazorpayScript();
 
       if (!scriptLoaded || !window.Razorpay) {
         throw new Error(
-          "Unable to load secure payment checkout. Please check your internet connection."
+          "Unable to load Razorpay checkout. Please try again."
         );
       }
 
-      const idempotencyKey =
-        window.crypto?.randomUUID?.() ||
-        `equilx-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const idempotencyKey = getIdempotencyKey();
 
-      const orderResponse =
-        await subscriptionService.createPaymentOrder(
-          plan.version.id,
-          idempotencyKey
-        );
+      const response = await subscriptionService.createPaymentOrder(
+        plan.version.id,
+        idempotencyKey
+      );
 
-      const order = orderResponse?.data;
+      const order = getPayload(response);
 
-      if (!order?.orderId || !order?.paymentId || !order?.keyId) {
+      if (
+        !order?.orderId ||
+        !order?.paymentId ||
+        !order?.keyId
+      ) {
+        console.error("Invalid payment order response:", order);
         throw new Error(
-          "The payment order response is incomplete. Please contact support."
+          "Payment order response is incomplete. Please contact support."
         );
       }
 
-      const checkout = new window.Razorpay({
+      setPlanModal(null);
+
+      const options = {
         key: order.keyId,
         amount: Math.round(Number(order.amount) * 100),
         currency: order.currency || "INR",
         name: "Equilx IELTS",
-        description: `${plan.displayName} subscription`,
+        description: `${plan.name} Subscription`,
         order_id: order.orderId,
 
-        handler: async (response) => {
+        handler: async (paymentResponse) => {
           try {
+            setPaymentLoading(true);
+
             await subscriptionService.verifyPayment({
               paymentId: order.paymentId,
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
+              razorpay_order_id: paymentResponse.razorpay_order_id,
+              razorpay_payment_id: paymentResponse.razorpay_payment_id,
+              razorpay_signature: paymentResponse.razorpay_signature,
             });
 
-            setNotice(
-              "Payment verification submitted successfully. Your subscription will be activated after the payment confirmation webhook is processed."
-            );
+            setNotice({
+              type: "success",
+              message:
+                "Payment verification successful! Your subscription activation is being processed. Please refresh your subscription details shortly.",
+            });
 
             await loadSubscriptionData(true);
           } catch (verificationError) {
-            setError(
-              `Payment verification could not be completed: ${getApiErrorMessage(
-                verificationError
-              )}`
+            console.error(
+              "Payment verification error:",
+              verificationError
             );
+
+            setNotice({
+              type: "error",
+              message:
+                verificationError?.response?.data?.message ||
+                verificationError?.response?.data?.error?.message ||
+                "Payment verification failed. Please contact support with your payment details.",
+            });
           } finally {
-            setProcessingPlan("");
+            setPaymentLoading(false);
           }
         },
 
         modal: {
           ondismiss: () => {
-            setProcessingPlan("");
+            setPaymentLoading(false);
+
+            setNotice({
+              type: "info",
+              message: "Payment window was closed. No activation was confirmed.",
+            });
           },
         },
 
         theme: {
-          color: "#F04462",
+          color: "#FF2454",
         },
+      };
+
+      const razorpay = new window.Razorpay(options);
+
+      razorpay.on("payment.failed", (paymentError) => {
+        console.error("Razorpay payment failed:", paymentError);
+
+        setPaymentLoading(false);
+
+        setNotice({
+          type: "error",
+          message:
+            paymentError?.error?.description ||
+            "Payment failed. Please try again.",
+        });
       });
 
-      checkout.on("payment.failed", (response) => {
-        setProcessingPlan("");
-        setError(
-          response?.error?.description ||
-            "Payment could not be completed. Please try again."
-        );
-      });
-
-      checkout.open();
+      razorpay.open();
     } catch (err) {
-      setProcessingPlan("");
-      setError(getApiErrorMessage(err));
+      console.error("Payment order error:", err);
+
+      setNotice({
+        type: "error",
+        message:
+          err?.response?.data?.message ||
+          err?.response?.data?.error?.message ||
+          err?.message ||
+          "Unable to initiate payment. Please try again.",
+      });
+
+      setPaymentLoading(false);
     }
   };
 
-  // ----------------------------------------------------
-  // PLAN ACTIONS
-  // ----------------------------------------------------
+  // ------------------------------------------------
+  // LOADING SCREEN
+  // ------------------------------------------------
 
-  const handlePlanAction = (plan) => {
-    setNotice("");
-    setError("");
+  if (loading) {
+    return (
+      <StudentLayout>
+        <div className="flex min-h-[70vh] items-center justify-center">
+          <Loader2
+            size={36}
+            className="animate-spin text-[#FF2454]"
+          />
+        </div>
+      </StudentLayout>
+    );
+  }
 
-    if (isCurrentPlan(plan)) {
-      setNotice("You’re currently using this plan. Enjoy your IELTS preparation!");
-      return;
-    }
-
-    if (plan.cardType === "free") {
-      setNotice(
-        "The Free plan is your starting point. You can continue practising with the features available in your account."
-      );
-      return;
-    }
-
-    if (plan.cardType === "student") {
-      handleStudentProPurchase(plan);
-      return;
-    }
-
-    if (plan.cardType === "institute") {
-      setNotice(
-        "Interested in an institute plan? Please contact the Equilx team for institute subscription assistance."
-      );
-    }
-  };
-
-  // ----------------------------------------------------
-  // SCROLL
-  // ----------------------------------------------------
-
-  const scrollToPlans = () => {
-    document.getElementById("available-plans")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
-  };
-
-  // ----------------------------------------------------
-  // RENDER
-  // ----------------------------------------------------
+  // ------------------------------------------------
+  // MAIN UI
+  // ------------------------------------------------
 
   return (
     <StudentLayout>
-      <div className="mx-auto w-full max-w-[1800px] space-y-7 pb-10">
+      <main className="min-w-0 space-y-6 overflow-x-hidden bg-[#F5F7FF] p-4 transition-colors duration-300 dark:bg-[#17151B] md:p-6">
 
-        {/* PAGE HEADER */}
+        {/* HEADING */}
 
-        <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <section className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#F04462]">
-              <Crown size={14} />
-              Plans & Membership
+            <p className="text-sm text-[#6B7FA8] dark:text-[#B0A5BD]">
+              Student <span className="mx-1">›</span> Subscription Plans
             </p>
 
-            <h1 className="mt-2 text-2xl font-black tracking-tight text-[#10265F] dark:text-[#FFF8FA] sm:text-3xl">
-              Choose your learning plan
+            <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-[#10265F] dark:text-[#E8E2EF]">
+              Subscription <span className="text-[#FF2454]">Plans</span>
             </h1>
 
-            <p className="mt-2 max-w-2xl text-xs leading-6 text-[#71809D] dark:text-[#C1B5C0] sm:text-sm">
-              Find the right plan for your IELTS preparation and
-              work towards your target band score at your own pace.
+            <p className="mt-2 text-sm text-[#7183A7] dark:text-[#B0A5BD]">
+              Manage your IELTS learning subscription and explore available plans.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start rounded-xl border border-[#E7ECF6] bg-white px-3 py-2.5 dark:border-[#49333D] dark:bg-[#211e27] sm:self-auto">
-            <ShieldCheck size={17} className="text-[#00A879]" />
-            <span className="text-[10px] font-bold text-[#506995] dark:text-[#C1B5C0]">
-              Secure subscription options
-            </span>
+          <div
+            className={`flex items-center gap-2 rounded-xl border px-4 py-3 ${
+              isSubscriptionActive
+                ? "border-emerald-100 bg-emerald-50 dark:border-emerald-900/50 dark:bg-emerald-950/30"
+                : "border-amber-100 bg-amber-50 dark:border-amber-900/50 dark:bg-amber-950/30"
+            }`}
+          >
+            {isSubscriptionActive ? (
+              <CheckCircle2 size={18} className="text-emerald-600" />
+            ) : (
+              <Clock size={18} className="text-amber-600" />
+            )}
+
+            <div>
+              <p
+                className={`text-xs font-bold ${
+                  isSubscriptionActive
+                    ? "text-emerald-700 dark:text-emerald-300"
+                    : "text-amber-700 dark:text-amber-300"
+                }`}
+              >
+                {getStatusLabel(subscriptionStatus)}
+              </p>
+
+              <p className="mt-0.5 text-[10px] text-slate-500 dark:text-[#91899B]">
+                Subscription status
+              </p>
+            </div>
           </div>
         </section>
 
-        {/* HERO BANNER */}
+        {/* ERROR */}
 
-        <section className="relative overflow-hidden rounded-2xl border border-[#E7ECF6] dark:border-[#49333D]">
-          <div className="grid min-h-[210px] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px]">
-            <div className="relative z-10 flex flex-col justify-center bg-gradient-to-r from-white via-[#F5F7FF] to-[#FFF0F4] p-5 dark:from-[#211e27] dark:via-[#29232D] dark:to-[#30232B] sm:p-7 lg:p-9">
-              <p className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#F04462]">
-                <Sparkles size={14} />
-                Your IELTS Journey
-              </p>
+        {error && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-600 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+            <p>{error}</p>
 
-              <h2 className="mt-3 max-w-2xl text-2xl font-black leading-tight tracking-tight text-[#10265F] dark:text-[#FFF8FA] sm:text-3xl lg:text-4xl">
-                Invest in your preparation.
-                <span className="text-[#F04462]">
-                  {" "}Grow your confidence.
+            <button
+              type="button"
+              onClick={() => loadSubscriptionData()}
+              className="flex shrink-0 items-center gap-1 font-semibold"
+            >
+              <RefreshCw size={14} />
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* NOTICE */}
+
+        {notice && (
+          <div
+            className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+              notice.type === "success"
+                ? "border-emerald-100 bg-emerald-50 text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300"
+                : notice.type === "error"
+                  ? "border-red-100 bg-red-50 text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300"
+                  : "border-blue-100 bg-blue-50 text-blue-700 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-300"
+            }`}
+          >
+            <p>{notice.message}</p>
+
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              aria-label="Dismiss notification"
+            >
+              <X size={17} />
+            </button>
+          </div>
+        )}
+
+        {/* SUMMARY CARDS */}
+
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            title="Current Plan"
+            value={currentPlanName}
+            note="Your current subscription"
+            icon={Crown}
+            color="purple"
+          />
+
+          <StatCard
+            title="Subscription Amount"
+            value={formatCurrency(currentPrice, currency)}
+            note="Current plan amount"
+            icon={CreditCard}
+            color="pink"
+          />
+
+          <StatCard
+            title="Plan Duration"
+            value={`${currentDuration} Month${Number(currentDuration) > 1 ? "s" : ""}`}
+            note="Subscription validity"
+            icon={CalendarDays}
+            color="blue"
+          />
+
+          <StatCard
+            title="Subscription Ends"
+            value={formatDate(endDate)}
+            note="Current subscription expiry"
+            icon={Clock}
+            color="green"
+          />
+        </section>
+
+        {/* CURRENT SUBSCRIPTION */}
+
+        <section className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+          <div className="relative overflow-hidden rounded-2xl bg-[#10265F] p-6 text-white shadow-sm xl:col-span-2">
+            <div className="pointer-events-none absolute -right-10 -top-14 h-56 w-56 rounded-full border-[35px] border-white/5" />
+
+            <div className="pointer-events-none absolute -bottom-20 right-40 h-48 w-48 rounded-full bg-[#FF4778]/10 blur-2xl" />
+
+            <div className="relative">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Crown size={20} className="text-[#FF7897]" />
+
+                    <span className="text-sm font-semibold text-blue-100">
+                      Current Subscription
+                    </span>
+                  </div>
+
+                  <h2 className="mt-3 text-3xl font-extrabold">
+                    {currentPlanName}
+                  </h2>
+
+                  <p className="mt-2 max-w-xl text-sm leading-6 text-blue-100">
+                    {activePlan?.description ||
+                      "Your current Equilx IELTS subscription details."}
+                  </p>
+                </div>
+
+                <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold">
+                  {getStatusLabel(subscriptionStatus)}
                 </span>
-              </h2>
+              </div>
 
-              <p className="mt-3 max-w-xl text-xs leading-6 text-[#506995] dark:text-[#C1B5C0] sm:text-sm">
-                Practise each IELTS module, understand your performance
-                and choose the level of support that fits your learning goals.
-              </p>
+              <div className="mt-7 flex flex-wrap items-end gap-2">
+                <span className="text-4xl font-extrabold">
+                  {formatCurrency(currentPrice, currency)}
+                </span>
 
-              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <span className="pb-1 text-sm text-blue-200">
+                  / {currentDuration} month(s)
+                </span>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                  <div className="flex items-center gap-2 text-blue-200">
+                    <CalendarDays size={16} />
+
+                    <p className="text-xs">Subscription started</p>
+                  </div>
+
+                  <p className="mt-2 text-base font-bold">
+                    {formatDate(startDate)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                  <div className="flex items-center gap-2 text-blue-200">
+                    <Clock size={16} />
+
+                    <p className="text-xs">Subscription expires</p>
+                  </div>
+
+                  <p className="mt-2 text-base font-bold">
+                    {formatDate(endDate)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-7">
                 <button
                   type="button"
-                  onClick={scrollToPlans}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#F04462] px-5 py-3 text-xs font-bold text-white transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#DF3152] hover:shadow-lg hover:shadow-[#F04462]/20"
+                  onClick={() =>
+                    document
+                      .getElementById("available-plans")
+                      ?.scrollIntoView({ behavior: "smooth" })
+                  }
+                  className="flex items-center gap-2 rounded-xl bg-[#FF4778] px-4 py-3 text-sm font-semibold text-white transition hover:bg-rose-500"
                 >
-                  Explore plans
-                  <ArrowRight size={15} />
+                  <ArrowUpRight size={17} />
+                  Explore Plans
                 </button>
+              </div>
+            </div>
+          </div>
 
-                <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#71809D] dark:text-[#C1B5C0]">
-                  <LockKeyhole size={14} />
-                  Secure subscription options
-                </span>
+          {/* BILLING INFORMATION */}
+
+          <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm dark:border-[#3B3441] dark:bg-[#211E27]">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
+                <ShieldCheck size={22} />
+              </div>
+
+              <div>
+                <h2 className="font-bold text-[#10265F] dark:text-[#E8E2EF]">
+                  Billing Information
+                </h2>
+
+                <p className="mt-1 text-xs text-slate-400 dark:text-[#91899B]">
+                  Your subscription details
+                </p>
               </div>
             </div>
 
-            <div className="relative min-h-[190px] overflow-hidden sm:min-h-[230px] lg:min-h-full">
-              <img
-                src="https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=1100&q=90"
-                alt="Students collaborating and studying together"
-                className="absolute inset-0 h-full w-full object-cover"
-              />
+            <div className="mt-6 space-y-4">
+              <div className="rounded-xl bg-slate-50 p-4 dark:bg-[#19171E]">
+                <p className="text-xs text-slate-400 dark:text-[#91899B]">
+                  Subscription status
+                </p>
+
+                <p className="mt-2 text-lg font-extrabold text-[#10265F] dark:text-[#E8E2EF]">
+                  {getStatusLabel(subscriptionStatus)}
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 p-4 dark:bg-[#19171E]">
+                <p className="text-xs text-slate-400 dark:text-[#91899B]">
+                  Subscription expiry
+                </p>
+
+                <p className="mt-2 text-lg font-extrabold text-[#10265F] dark:text-[#E8E2EF]">
+                  {formatDate(endDate)}
+                </p>
+              </div>
+
+              <div className="flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50 p-3 dark:border-blue-900/50 dark:bg-blue-950/25">
+                <AlertCircle
+                  size={17}
+                  className="mt-0.5 shrink-0 text-blue-600 dark:text-blue-400"
+                />
+
+                <p className="text-xs leading-5 text-blue-700 dark:text-blue-300">
+                  Subscription activation and validity are managed by the
+                  billing system after successful payment verification.
+                </p>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* PLANS HEADING */}
+        {/* AVAILABLE PLANS */}
 
-        <section
-          id="available-plans"
-          className="scroll-mt-6"
-        >
-          <div className="flex flex-wrap items-end justify-between gap-3">
+        <section id="available-plans">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="text-xl font-black text-[#10265F] dark:text-[#FFF8FA]">
-                Plans that fit your goals
+              <h2 className="text-xl font-extrabold text-[#10265F] dark:text-[#E8E2EF]">
+                Available Plans
               </h2>
-              <p className="mt-1 text-xs text-[#71809D] dark:text-[#C1B5C0]">
-                Compare features and choose the right level of support.
+
+              <p className="mt-1 text-sm text-slate-500 dark:text-[#B0A5BD]">
+                Compare plans and choose the right subscription for your IELTS preparation.
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => loadSubscriptionData(true)}
-              disabled={refreshing}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#E7ECF6] bg-white px-3 py-2 text-xs font-semibold text-[#40516F] transition hover:border-[#F04462] hover:text-[#F04462] disabled:cursor-not-allowed disabled:opacity-60 dark:border-[#49333D] dark:bg-[#211e27] dark:text-[#D5CAD2]"
-            >
-              <RefreshCw
-                size={13}
-                className={refreshing ? "animate-spin" : ""}
-              />
-              Refresh plans
-            </button>
-          </div>
-        </section>
-
-        {/* API ERROR */}
-
-        {error && (
-          <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 dark:border-red-900/50 dark:bg-red-950/20">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-red-700 dark:text-red-300">
-                Something needs attention
-              </p>
-              <p className="mt-1 break-words text-xs leading-5 text-red-600 dark:text-red-300/80">
-                {error}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setError("")}
-              className="text-xs font-bold text-red-600 hover:text-red-800"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* LOADING */}
-
-        {loading ? (
-          <div className="flex min-h-[300px] flex-col items-center justify-center rounded-3xl border border-[#E7ECF6] bg-white dark:border-[#49333D] dark:bg-[#211e27]">
-            <LoaderCircle
-              size={32}
-              className="animate-spin text-[#F04462]"
-            />
-            <p className="mt-4 text-sm font-semibold text-[#40516F] dark:text-[#D5CAD2]">
-              Loading available plans...
-            </p>
-            <p className="mt-1 text-xs text-[#71809D] dark:text-[#C1B5C0]">
-              Fetching your subscription details
-            </p>
-          </div>
-        ) : normalizedPlans.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[#DCE2EE] bg-white px-5 py-14 text-center dark:border-[#49333D] dark:bg-[#211e27]">
-            <Crown size={30} className="mx-auto text-[#F04462]" />
-            <h3 className="mt-3 text-base font-bold text-[#10265F] dark:text-white">
-              No plans available
-            </h3>
-            <p className="mt-2 text-xs text-[#71809D] dark:text-[#C1B5C0]">
-              We could not find any currently available individual plans.
-            </p>
-            <button
-              type="button"
-              onClick={() => loadSubscriptionData(true)}
-              className="mt-5 rounded-xl bg-[#F04462] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#DF3152]"
-            >
-              Try again
-            </button>
-          </div>
-        ) : (
-          /* PLAN CARDS */
-
-          <section className="grid grid-cols-1 items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-4">
-            {normalizedPlans.map((plan) => {
-              const current = isCurrentPlan(plan);
-              const isStudent = plan.cardType === "student";
-              const isFree = plan.cardType === "free";
-              const isInstitute = plan.cardType === "institute";
-              const isProcessing = processingPlan === plan.id;
-
-              return (
-                <article
-                  key={plan.id}
-                  className={[
-                    "group relative flex min-h-[490px] flex-col overflow-hidden rounded-[26px] border bg-white p-6",
-                    "transition-all duration-300 ease-out",
-                    "hover:-translate-y-2 hover:shadow-[0_24px_55px_rgba(35,48,91,0.12)]",
-                    "dark:bg-[#211e27]",
-                    isStudent
-                      ? "border-[#FF8299] shadow-[0_14px_38px_rgba(240,68,98,0.09)] hover:border-[#F04462] hover:shadow-[0_24px_55px_rgba(240,68,98,0.18)] dark:border-[#F04462]"
-                      : "border-[#E8DFE3] shadow-[0_4px_18px_rgba(35,48,91,0.025)] hover:border-[#F7A6B5] dark:border-[#49333D]",
-                  ].join(" ")}
-                >
-                  {/* SUBTLE HOVER GLOW */}
-
-                  <div
-                    className={[
-                      "pointer-events-none absolute inset-x-0 top-0 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100",
-                      isStudent
-                        ? "bg-[#F04462]"
-                        : "bg-[#FF9BAC]",
-                    ].join(" ")}
-                  />
-
-                  {/* PLAN TOP AREA */}
-
-                  <div className="flex min-h-[35px] items-center justify-between gap-2">
-                    {isStudent ? (
-                      <span className="inline-flex items-center gap-2 rounded-full bg-[#FFF0F3] px-3 py-2 text-[10px] font-extrabold uppercase tracking-wide text-[#E93659] dark:bg-[#402630] dark:text-[#FF9AAC]">
-                        <Sparkles size={13} />
-                        For independent learners
-                      </span>
-                    ) : (
-                      <h3 className="text-lg font-extrabold text-[#303B70] dark:text-[#FFF8FA]">
-                        {plan.displayName}
-                      </h3>
-                    )}
-
-                    {!isStudent && (
-                      <span className="shrink-0 rounded-full bg-[#F7F4F5] px-3 py-2 text-[10px] font-medium text-[#50617F] dark:bg-[#302B35] dark:text-[#D5CAD2]">
-                        {plan.displayDuration}
-                      </span>
-                    )}
-                  </div>
-
-                  {isStudent && (
-                    <div className="mt-5 flex items-center justify-between gap-2">
-                      <h3 className="text-lg font-extrabold text-[#303B70] dark:text-[#FFF8FA]">
-                        {plan.displayName}
-                      </h3>
-                      <span className="shrink-0 rounded-full bg-[#F7F4F5] px-3 py-2 text-[10px] font-medium text-[#50617F] dark:bg-[#302B35] dark:text-[#D5CAD2]">
-                        {plan.displayDuration}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* PRICE */}
-
-                  <div className="mt-7">
-                    <p className="text-[38px] font-black tracking-tight text-[#303B70] dark:text-[#FFF8FA]">
-                      {formatPrice(plan.displayPrice)}
-                    </p>
-                  </div>
-
-                  {/* DESCRIPTION */}
-
-                  <p className="mt-4 min-h-[48px] text-sm leading-6 text-[#61718F] dark:text-[#C1B5C0]">
-                    {plan.displayDescription}
-                  </p>
-
-                  {/* FREE CURRENT PLAN MESSAGE */}
-
-                  {isFree && current && (
-                    <div className="mt-4 rounded-xl border border-[#BDEBD8] bg-[#F0FBF6] px-3 py-3 dark:border-[#245D49] dark:bg-[#183329]">
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2
-                          size={16}
-                          className="shrink-0 text-[#0A9A68]"
-                        />
-                        <p className="text-xs font-bold text-[#087B56] dark:text-[#7AE0B7]">
-                          You’re currently on the Free plan
-                        </p>
-                      </div>
-                      <p className="mt-1 pl-6 text-[11px] leading-5 text-[#39866C] dark:text-[#A5DCC6]">
-                        Your learning journey has already started. Keep
-                        practising and upgrade whenever you’re ready.
-                      </p>
-                    </div>
-                  )}
-
-                  {/* OTHER CURRENT PLAN MESSAGE */}
-
-                  {!isFree && current && (
-                    <div className="mt-4 rounded-xl border border-[#BDEBD8] bg-[#F0FBF6] px-3 py-2.5 dark:border-[#245D49] dark:bg-[#183329]">
-                      <p className="flex items-center gap-2 text-xs font-bold text-[#087B56] dark:text-[#7AE0B7]">
-                        <CheckCircle2 size={15} />
-                        Your current plan
-                      </p>
-                    </div>
-                  )}
-
-                  {/* DIVIDER */}
-
-                  <div className="my-6 border-t border-[#E9E0E4] dark:border-[#49333D]" />
-
-                  {/* FEATURES */}
-
-                  <ul className="space-y-5">
-                    {plan.displayFeatures.map((feature) => (
-                      <li
-                        key={feature}
-                        className="flex items-start gap-3"
-                      >
-                        <Check
-                          size={18}
-                          strokeWidth={2.2}
-                          className="mt-0.5 shrink-0 text-[#F04462]"
-                        />
-                        <span className="text-sm leading-6 text-[#40516F] dark:text-[#D5CAD2]">
-                          {feature}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  {/* BUTTON */}
-
-                  <div className="mt-auto pt-9">
-                    {current ? (
-                      <div className="flex min-h-[58px] w-full items-center justify-center gap-2 rounded-2xl border border-[#BDEBD8] bg-[#F0FBF6] px-4 py-3 text-sm font-bold text-[#087B56] dark:border-[#245D49] dark:bg-[#183329] dark:text-[#7AE0B7]">
-                        <CheckCircle2 size={17} />
-                        Current plan
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handlePlanAction(plan)}
-                        disabled={Boolean(processingPlan)}
-                        className={[
-                          "flex min-h-[58px] w-full items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-sm font-bold",
-                          "transition-all duration-300",
-                          "disabled:cursor-not-allowed disabled:opacity-60",
-                          isStudent
-                            ? "border-[#F04462] bg-[#F04462] text-white shadow-[0_10px_22px_rgba(240,68,98,0.18)] hover:-translate-y-0.5 hover:bg-[#DF3152] hover:shadow-[0_14px_28px_rgba(240,68,98,0.28)]"
-                            : "border-[#E9D5DC] bg-white text-[#303B70] hover:-translate-y-0.5 hover:border-[#F04462] hover:bg-[#FFF7F8] hover:text-[#E93659] dark:border-[#49333D] dark:bg-[#211e27] dark:text-[#FFF8FA] dark:hover:bg-[#30232B]",
-                        ].join(" ")}
-                      >
-                        {isProcessing ? (
-                          <>
-                            <LoaderCircle
-                              size={17}
-                              className="animate-spin"
-                            />
-                            Preparing checkout...
-                          </>
-                        ) : (
-                          <>
-                            {isFree
-                              ? "Start for free"
-                              : isInstitute
-                                ? "Enquire about plan"
-                                : "Explore plan"}
-                            <ArrowRight size={17} />
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                </article>
-              );
-            })}
-          </section>
-        )}
-
-        {/* PLAN NOTICE */}
-
-        {notice && (
-          <div className="flex items-start gap-3 rounded-xl border border-[#FFCCD6] bg-[#FFF5F7] p-4 dark:border-[#69404C] dark:bg-[#30232B]">
-            <CheckCircle2
-              size={19}
-              className="mt-0.5 shrink-0 text-[#F04462]"
-            />
-
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-[#10265F] dark:text-[#FFF8FA]">
-                Plan update
-              </p>
-              <p className="mt-1 text-xs leading-5 text-[#71809D] dark:text-[#C1B5C0]">
-                {notice}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setNotice("")}
-              className="text-xs font-bold text-[#71809D] transition hover:text-[#F04462]"
-            >
-              Close
-            </button>
-          </div>
-        )}
-
-        {/* BENEFITS */}
-
-        <section className="space-y-4">
-          <div>
-            <h2 className="text-xl font-black text-[#10265F] dark:text-[#FFF8FA]">
-              More than just practice
-            </h2>
-            <p className="mt-1 text-xs text-[#71809D] dark:text-[#C1B5C0]">
-              Tools designed to support your preparation.
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {benefits.map((benefit) => {
-              const Icon = benefit.icon;
-
-              return (
-                <div
-                  key={benefit.title}
-                  className="group rounded-2xl border border-[#E7ECF6] bg-white p-5 transition-all duration-300 hover:-translate-y-1 hover:border-[#F7A6B5] hover:shadow-[0_16px_35px_rgba(35,48,91,0.08)] dark:border-[#49333D] dark:bg-[#211e27]"
-                >
-                  <span
-                    className={`flex h-11 w-11 items-center justify-center rounded-xl ${benefit.bg} ${benefit.color} transition-transform duration-300 group-hover:scale-110`}
-                  >
-                    <Icon size={21} />
-                  </span>
-
-                  <h3 className="mt-4 text-sm font-extrabold text-[#10265F] dark:text-[#FFF8FA]">
-                    {benefit.title}
-                  </h3>
-
-                  <p className="mt-2 text-[11px] leading-5 text-[#71809D] dark:text-[#C1B5C0]">
-                    {benefit.description}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* FAQ */}
-
-        <section className="rounded-2xl border border-[#E7ECF6] bg-white p-5 dark:border-[#49333D] dark:bg-[#211e27] sm:p-7">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF0F3] text-[#F04462]">
-              <HelpCircle size={21} />
+            <span className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-[#FF2454] dark:bg-rose-950/40 dark:text-rose-300">
+              {plans.length} Plans Available
             </span>
+          </div>
 
-            <div>
-              <h2 className="text-lg font-black text-[#10265F] dark:text-[#FFF8FA]">
-                Frequently asked questions
-              </h2>
-              <p className="mt-1 text-[11px] text-[#71809D] dark:text-[#C1B5C0]">
-                A few things to know before choosing a plan.
+          {plans.length === 0 ? (
+            <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center dark:border-[#3B3441] dark:bg-[#211E27]">
+              <CreditCard
+                size={32}
+                className="mx-auto text-slate-300 dark:text-[#655D6D]"
+              />
+
+              <p className="mt-3 text-sm font-semibold text-[#10265F] dark:text-[#E8E2EF]">
+                No plans available
+              </p>
+
+              <p className="mt-1 text-xs text-slate-500 dark:text-[#B0A5BD]">
+                There are currently no individual subscription plans available.
               </p>
             </div>
-          </div>
-
-          <div className="mt-5 divide-y divide-[#EEF1F8] dark:divide-[#49333D]">
-            {faqs.map((faq, index) => {
-              const isOpen = openFaq === index;
-
-              return (
-                <div key={faq.question}>
-                  <button
-                    type="button"
-                    onClick={() => setOpenFaq(isOpen ? -1 : index)}
-                    aria-expanded={isOpen}
-                    className="flex w-full items-center justify-between gap-4 py-4 text-left"
-                  >
-                    <span className="text-xs font-bold text-[#10265F] dark:text-[#FFF8FA] sm:text-sm">
-                      {faq.question}
-                    </span>
-
-                    <ChevronDown
-                      size={17}
-                      className={`shrink-0 text-[#71809D] transition-transform duration-300 ${
-                        isOpen ? "rotate-180" : ""
-                      }`}
-                    />
-                  </button>
-
-                  {isOpen && (
-                    <p className="max-w-3xl pb-4 pr-6 text-xs leading-6 text-[#71809D] dark:text-[#C1B5C0]">
-                      {faq.answer}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* SUPPORT BANNER */}
-
-        <section className="relative overflow-hidden rounded-2xl bg-[#10265F] p-6 sm:p-8">
-          <div className="absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[#FF2454]/20 blur-3xl" />
-
-          <div className="relative flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
-            <div>
-              <span className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-[#FF8DA5]">
-                <MessageCircle size={14} />
-                Need assistance?
-              </span>
-
-              <h2 className="mt-2 text-xl font-black text-white">
-                Not sure which plan is right for you?
-              </h2>
-
-              <p className="mt-2 max-w-xl text-xs leading-6 text-white/65">
-                Contact our team and get help choosing the right IELTS
-                subscription for your learning requirements.
-              </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {plans.map((plan) => (
+                <PlanCard
+                  key={plan.id}
+                  plan={plan}
+                  currentPlanCode={currentPlanCode}
+                  onSelect={setPlanModal}
+                  loading={paymentLoading}
+                />
+              ))}
             </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                setNotice(
-                  "Please contact the Equilx team for subscription assistance."
-                )
-              }
-              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#F04462] px-5 py-3 text-xs font-bold text-white transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#DF3152] hover:shadow-lg hover:shadow-[#F04462]/20"
-            >
-              Contact our team
-              <ArrowRight size={15} />
-            </button>
-          </div>
+          )}
         </section>
-      </div>
+
+        {/* FOOTER */}
+
+        <footer className="pb-2 text-center text-xs text-slate-400 dark:text-[#91899B]">
+          Equilx IELTS · Student Portal
+        </footer>
+      </main>
+
+      {/* PLAN MODAL */}
+
+      {planModal && (
+        <PlanModal
+          plan={planModal}
+          onClose={() => setPlanModal(null)}
+          onConfirm={confirmPlan}
+          loading={paymentLoading}
+        />
+      )}
     </StudentLayout>
   );
 }

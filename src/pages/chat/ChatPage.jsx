@@ -8,6 +8,8 @@ import React, {
     useState,
 } from "react";
 
+import { useLocation } from "react-router-dom";
+
 import {
     MessageCircle,
     Circle,
@@ -27,12 +29,30 @@ import AuthContext from "../../context/AuthContext";
 import chatService from "../../services/chat/chatService";
 import studentService from "../../services/insitute/studentService";
 
-import Sidebar from "../institute/Sidebar";
-import Navbar from "../institute/Navbar";
+// ==================================================
+// ROLE-BASED SIDEBAR AND NAVBAR IMPORTS
+// ==================================================
 
+// Institute
+import InstituteSidebar from "../institute/Sidebar";
+import InstituteNavbar from "../institute/Navbar";
+
+// Student - Change paths if your filenames differ
+import StudentSidebar from "../student/Sidebar";
+import StudentNavbar from "../student/Navbar";
+
+// Trainer - Change paths if your filenames differ
+import TrainerSidebar from "../trainer/Sidebar";
+import TrainerNavbar from "../trainer/Navbar";
+
+// Chat Components
 import ChatSidebar from "./components/ChatSidebar";
 import ConversationPanel from "./components/ConversationPanel";
 import NewConversationModal from "./components/NewConversationModal";
+
+// ==================================================
+// HELPERS
+// ==================================================
 
 const getErrorMessage = (error) =>
     error?.response?.data?.message ||
@@ -40,11 +60,16 @@ const getErrorMessage = (error) =>
     error?.message ||
     "Something went wrong. Please try again.";
 
+// ==================================================
+// CHAT PAGE
+// ==================================================
+
 export default function ChatPage() {
     const { user, memberships, role } = useContext(AuthContext);
+    const location = useLocation();
 
     // ==================================================
-    // INSTITUTE CONTEXT
+    // ACTIVE MEMBERSHIP
     // ==================================================
 
     const activeMembership = useMemo(() => {
@@ -65,12 +90,90 @@ export default function ChatPage() {
             (membership) => membership.role === expectedRole
         );
 
-        return matchingMembership || (active.length === 1 ? active[0] : null);
+        return (
+            matchingMembership ||
+            (active.length === 1 ? active[0] : null)
+        );
     }, [memberships, role]);
+
+    const membershipRole = activeMembership?.role;
 
     const instituteId = activeMembership?.instituteId || null;
 
-    const membershipRole = activeMembership?.role;
+    // ==================================================
+    // DETERMINE CURRENT ROLE
+    // ==================================================
+
+    const currentRole = useMemo(() => {
+        // Active membership has priority
+        if (membershipRole) {
+            return membershipRole;
+        }
+
+        // AuthContext role fallback
+        if (role === "STUDENT") {
+            return "STUDENT";
+        }
+
+        if (role === "TRAINER") {
+            return "TRAINER";
+        }
+
+        if (role === "INSTITUTE_ADMIN") {
+            return "INSTITUTE_ADMIN";
+        }
+
+        // Route fallback
+        if (location.pathname.startsWith("/trainer/")) {
+            return "TRAINER";
+        }
+
+        if (location.pathname.startsWith("/institute/")) {
+            return "INSTITUTE_ADMIN";
+        }
+
+        if (location.pathname.startsWith("/student/")) {
+            return "STUDENT";
+        }
+
+        return "STUDENT";
+    }, [membershipRole, role, location.pathname]);
+
+    // ==================================================
+    // ROLE-BASED LAYOUT
+    // ==================================================
+
+    const layoutConfig = {
+        STUDENT: {
+            Sidebar: StudentSidebar,
+            Navbar: StudentNavbar,
+        },
+
+        INSTITUTE_STUDENT: {
+            Sidebar: StudentSidebar,
+            Navbar: StudentNavbar,
+        },
+
+        INSTITUTE_ADMIN: {
+            Sidebar: InstituteSidebar,
+            Navbar: InstituteNavbar,
+        },
+
+        TRAINER: {
+            Sidebar: TrainerSidebar,
+            Navbar: TrainerNavbar,
+        },
+    };
+
+    const currentLayout =
+        layoutConfig[currentRole] || layoutConfig.STUDENT;
+
+    const ActiveSidebar = currentLayout.Sidebar;
+    const ActiveNavbar = currentLayout.Navbar;
+
+    // ==================================================
+    // PERMISSIONS
+    // ==================================================
 
     const canCreateDirect = [
         "INSTITUTE_ADMIN",
@@ -85,6 +188,24 @@ export default function ChatPage() {
 
     const canCreateConversation =
         canCreateDirect || canCreateGroup;
+
+    // ==================================================
+    // PAGE LABELS
+    // ==================================================
+
+    const pageSubtitle =
+        currentRole === "INSTITUTE_ADMIN"
+            ? "Institute Communication"
+            : currentRole === "TRAINER"
+                ? "Trainer Communication"
+                : "Student Communication";
+
+    const pageDescription =
+        currentRole === "INSTITUTE_ADMIN"
+            ? "Stay connected with your institute members."
+            : currentRole === "TRAINER"
+                ? "Stay connected with your students and institute members."
+                : "Stay connected with your institute members.";
 
     // ==================================================
     // STATE
@@ -120,11 +241,8 @@ export default function ChatPage() {
     // LOAD INSTITUTE MEMBERS
     // ==================================================
 
-
     const loadMembers = useCallback(async () => {
         if (!instituteId) {
-            console.warn("Chat: Institute ID is missing.");
-
             setMembers([]);
             setMembersError("");
             setMembersLoading(false);
@@ -135,10 +253,6 @@ export default function ChatPage() {
             setMembersLoading(true);
             setMembersError("");
 
-            console.log("Chat: Loading students...");
-            console.log("Institute ID:", instituteId);
-            console.log("Current User ID:", user?.id);
-
             const response = await studentService.getStudents(
                 instituteId,
                 {
@@ -148,13 +262,9 @@ export default function ChatPage() {
                 }
             );
 
-            console.log("Students API Response:", response);
-
             const items = Array.isArray(response?.data)
                 ? response.data
                 : [];
-
-            console.log("Students received:", items);
 
             const activeMembers = items.filter((member) => {
                 const memberUserId =
@@ -168,13 +278,9 @@ export default function ChatPage() {
                 );
             });
 
-            console.log("Filtered students:", activeMembers);
-            console.log("Filtered student count:", activeMembers.length);
-
             setMembers(activeMembers);
         } catch (err) {
-            console.error("Chat: Failed to load students:", err);
-            console.error("Chat: API error:", err.response?.data);
+            console.error("Chat: Failed to load members:", err);
 
             setMembers([]);
 
@@ -290,9 +396,11 @@ export default function ChatPage() {
                 setConversations([]);
                 setLoading(false);
                 setRefreshing(false);
+
                 setError(
                     "No active institute membership found for your account."
                 );
+
                 return;
             }
 
@@ -379,6 +487,7 @@ export default function ChatPage() {
     useEffect(() => {
         setMessages([]);
         setMessagesError("");
+
         loadMessages();
 
         return () => {
@@ -426,7 +535,9 @@ export default function ChatPage() {
             await loadConversations(true);
         } catch (err) {
             const errorMessage = getErrorMessage(err);
+
             setMessagesError(errorMessage);
+
             throw err;
         } finally {
             setSendingMessage(false);
@@ -669,10 +780,16 @@ export default function ChatPage() {
 
     return (
         <div className="min-h-screen bg-[var(--page-bg)]">
-            <Sidebar />
+
+            {/* ROLE-BASED SIDEBAR */}
+
+            <ActiveSidebar />
 
             <div className="min-w-0 lg:ml-[260px]">
-                <Navbar />
+
+                {/* ROLE-BASED NAVBAR */}
+
+                <ActiveNavbar />
 
                 <main className="w-full min-w-0 space-y-5 p-3 sm:p-5 lg:p-6">
 
@@ -680,9 +797,10 @@ export default function ChatPage() {
 
                     <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                         <div className="min-w-0">
+
                             <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[var(--primary-color)]">
                                 <MessageCircle size={15} />
-                                Institute Communication
+                                {pageSubtitle}
                             </p>
 
                             <h1 className="mt-2 text-2xl font-black tracking-tight text-[var(--text-primary)] sm:text-3xl">
@@ -690,11 +808,12 @@ export default function ChatPage() {
                             </h1>
 
                             <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                                Stay connected with your institute members.
+                                {pageDescription}
                             </p>
                         </div>
 
                         <div className="flex items-center gap-2">
+
                             <button
                                 type="button"
                                 onClick={() => loadConversations(true)}
@@ -725,7 +844,11 @@ export default function ChatPage() {
 
                     {error && (
                         <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-400">
-                            <AlertCircle size={19} className="mt-0.5 shrink-0" />
+
+                            <AlertCircle
+                                size={19}
+                                className="mt-0.5 shrink-0"
+                            />
 
                             <div className="min-w-0 flex-1">
                                 <p>{error}</p>
@@ -753,6 +876,7 @@ export default function ChatPage() {
                     {/* STATISTICS */}
 
                     <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+
                         {stats.map((stat) => {
                             const Icon = stat.icon;
 
@@ -805,9 +929,10 @@ export default function ChatPage() {
                                 bg-[var(--card-bg)]
                                 transition-transform duration-300
                                 lg:relative lg:z-0 lg:w-[260px] lg:shrink-0 lg:translate-x-0
-                                ${mobileSidebarOpen
-                                    ? "translate-x-0"
-                                    : "-translate-x-full lg:translate-x-0"
+                                ${
+                                    mobileSidebarOpen
+                                        ? "translate-x-0"
+                                        : "-translate-x-full lg:translate-x-0"
                                 }
                             `}
                         >
@@ -832,6 +957,7 @@ export default function ChatPage() {
                         {/* CONVERSATION PANEL */}
 
                         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+
                             <ConversationPanel
                                 conversation={selectedConversation}
                                 messages={messages}

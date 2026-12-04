@@ -57,11 +57,6 @@ const instituteNavigation = [
     icon: MessageCircle,
   },
   {
-    label: "My plan",
-    path: "/student/plan",
-    icon: CreditCard,
-  },
-  {
     label: "Settings",
     path: "/student/settings",
     icon: Settings,
