@@ -44,10 +44,9 @@ const navigation = [
         icon: ChartNoAxesCombined,
       },
       {
-        label: "Writing Grading",
-        path: "/trainer/writing-grading",
+        label: "study-material",
+        path: "/trainer/study-materials",
         icon: FilePenLine,
-        badge: "12",
       },
       {
         label: "Live Speaking",

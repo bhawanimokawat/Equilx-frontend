@@ -1,5 +1,12 @@
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
+
 import {
   Search,
   Plus,
@@ -21,12 +28,24 @@ import {
   Loader2,
   FolderOpen,
   FileUp,
-  Lock,
 } from "lucide-react";
 
-import Sidebar from "./Sidebar.jsx";
-import Navbar from "./Navbar.jsx";
-import studyMaterialService from "../../services/super-admin/studyMaterialService";
+// =====================================================
+// DYNAMIC PORTAL SIDEBARS
+// =====================================================
+
+ 
+
+import SuperAdminSidebar from "../superadmin/Sidebar.jsx";
+import SuperAdminNavbar from "../superadmin/Navbar.jsx";
+
+import InstituteSidebar from "../institute/Sidebar.jsx";
+import InstituteNavbar from "../institute/Navbar.jsx";
+
+import TrainerSidebar from "../trainer/Sidebar.jsx";
+import TrainerNavbar from "../trainer/Navbar.jsx";
+
+import studyMaterialService from "../../services/super-admin/studyMaterialService.js";
 
 // =====================================================
 // CONSTANTS
@@ -146,10 +165,42 @@ const extractList = (response) => {
 
 export default function StudyMaterialCMS() {
   // ---------------------------------------------------
+  // DYNAMIC PORTAL DETECTION
+  // ---------------------------------------------------
+
+  const location = useLocation();
+const currentPath = location.pathname;
+
+const isSuperAdmin = currentPath.startsWith("/superadmin");
+const isInstitute = currentPath.startsWith("/institute");
+const isTrainer = currentPath.startsWith("/trainer");
+
+const SidebarComponent = isInstitute
+  ? InstituteSidebar
+  : isTrainer
+    ? TrainerSidebar
+    : SuperAdminSidebar;
+
+const NavbarComponent = isInstitute
+  ? InstituteNavbar
+  : isTrainer
+    ? TrainerNavbar
+    : SuperAdminNavbar;
+
+const portalTitle = isSuperAdmin
+  ? "Super Admin"
+  : isInstitute
+    ? "Institute Admin"
+    : isTrainer
+      ? "Trainer"
+      : "Study Materials";
+
+  // ---------------------------------------------------
   // STATE
   // ---------------------------------------------------
 
   const [materials, setMaterials] = useState([]);
+
   const [pagination, setPagination] = useState({
     page: 1,
     limit: PAGE_SIZE,
@@ -198,14 +249,15 @@ export default function StudyMaterialCMS() {
           setLoading(true);
         }
 
-        const response = await studyMaterialService.getAdminMaterials({
-          page,
-          limit: PAGE_SIZE,
-          search: search || undefined,
-          category: categoryFilter || undefined,
-          status: statusFilter,
-          sort: "newest",
-        });
+        const response =
+          await studyMaterialService.getAdminMaterials({
+            page,
+            limit: PAGE_SIZE,
+            search: search || undefined,
+            category: categoryFilter || undefined,
+            status: statusFilter,
+            sort: "newest",
+          });
 
         const result = extractList(response);
 
@@ -259,12 +311,15 @@ export default function StudyMaterialCMS() {
   const statistics = useMemo(() => {
     return {
       total: Number(pagination.total || 0),
+
       published: materials.filter(
         (item) => normalizeStatus(item.status) === "PUBLISHED"
       ).length,
+
       drafts: materials.filter(
         (item) => normalizeStatus(item.status) === "DRAFT"
       ).length,
+
       archived: materials.filter(
         (item) => normalizeStatus(item.status) === "ARCHIVED"
       ).length,
@@ -385,25 +440,26 @@ export default function StudyMaterialCMS() {
         allowDownload: form.allowDownload,
       };
 
-      // CREATE
       if (!editingMaterial) {
-        const response = await studyMaterialService.createMaterial(payload);
+        const response =
+          await studyMaterialService.createMaterial(payload);
+
         const createdMaterial = extractMaterial(response);
 
         if (!createdMaterial?.id) {
-          throw new Error("Material was created, but its ID was not returned.");
+          throw new Error(
+            "Material was created, but its ID was not returned."
+          );
         }
 
         materialId = createdMaterial.id;
       } else {
-        // UPDATE
         await studyMaterialService.updateMaterial(
           editingMaterial.id,
           payload
         );
       }
 
-      // UPLOAD OR REPLACE PDF
       if (selectedFile) {
         await studyMaterialService.uploadMaterialPdf(
           materialId,
@@ -413,8 +469,9 @@ export default function StudyMaterialCMS() {
         uploadCompleted = true;
       }
 
-      // PUBLISH
-      const currentStatus = normalizeStatus(editingMaterial?.status);
+      const currentStatus = normalizeStatus(
+        editingMaterial?.status
+      );
 
       if (
         publishAfterSave &&
@@ -427,9 +484,13 @@ export default function StudyMaterialCMS() {
       closeForm();
 
       if (!uploadCompleted) {
-        setNotice("Material saved, but PDF upload was not completed.");
+        setNotice(
+          "Material saved, but PDF upload was not completed."
+        );
       } else if (publishCompleted) {
-        setNotice("Material saved and published successfully.");
+        setNotice(
+          "Material saved and published successfully."
+        );
       } else if (editingMaterial) {
         setNotice("Material updated successfully.");
       } else {
@@ -474,6 +535,7 @@ export default function StudyMaterialCMS() {
       await studyMaterialService.publishMaterial(material.id);
 
       setNotice("Material published successfully.");
+
       await fetchMaterials({ showRefresh: true });
     } catch (err) {
       setError(getErrorMessage(err));
@@ -502,6 +564,7 @@ export default function StudyMaterialCMS() {
       await studyMaterialService.archiveMaterial(material.id);
 
       setNotice("Material archived successfully.");
+
       await fetchMaterials({ showRefresh: true });
     } catch (err) {
       setError(getErrorMessage(err));
@@ -528,7 +591,9 @@ export default function StudyMaterialCMS() {
     if (!material?.id) return;
 
     if (normalizeStatus(material.status) !== "PUBLISHED") {
-      setNotice("Only published materials can currently be previewed.");
+      setNotice(
+        "Only published materials can currently be previewed."
+      );
       return;
     }
 
@@ -541,9 +606,10 @@ export default function StudyMaterialCMS() {
       setPreviewLoading(true);
       setPreviewMaterial(material);
 
-      const blob = await studyMaterialService.previewMaterialPdf(
-        material.id
-      );
+      const blob =
+        await studyMaterialService.previewMaterialPdf(
+          material.id
+        );
 
       const pdfBlob = new Blob([blob], {
         type: "application/pdf",
@@ -571,7 +637,9 @@ export default function StudyMaterialCMS() {
     if (!material?.id) return;
 
     if (normalizeStatus(material.status) !== "PUBLISHED") {
-      setNotice("Only published materials can currently be downloaded.");
+      setNotice(
+        "Only published materials can currently be downloaded."
+      );
       return;
     }
 
@@ -583,9 +651,10 @@ export default function StudyMaterialCMS() {
     try {
       setActionId(material.id);
 
-      const blob = await studyMaterialService.downloadMaterialPdf(
-        material.id
-      );
+      const blob =
+        await studyMaterialService.downloadMaterialPdf(
+          material.id
+        );
 
       const pdfBlob = new Blob([blob], {
         type: "application/pdf",
@@ -595,6 +664,7 @@ export default function StudyMaterialCMS() {
       const link = document.createElement("a");
 
       link.href = url;
+
       link.download =
         material.fileName ||
         `${material.title || "study-material"}.pdf`;
@@ -650,18 +720,22 @@ export default function StudyMaterialCMS() {
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
-      <Sidebar />
+
+      {/* DYNAMIC SIDEBAR */}
+      <SidebarComponent />
 
       <div className="min-h-screen lg:ml-64">
-        <Navbar />
+
+       <NavbarComponent />
 
         <main className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
+
           {/* HEADER */}
           <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="mb-2 flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
                 <BookOpen size={16} />
-                <span>Super Admin</span>
+                <span>{portalTitle}</span>
                 <span>/</span>
                 <span>Study Materials</span>
               </div>
@@ -678,7 +752,9 @@ export default function StudyMaterialCMS() {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => fetchMaterials({ showRefresh: true })}
+                onClick={() =>
+                  fetchMaterials({ showRefresh: true })
+                }
                 disabled={refreshing || loading}
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium hover:bg-gray-100 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:hover:bg-gray-800"
               >
@@ -704,7 +780,10 @@ export default function StudyMaterialCMS() {
           {error && (
             <div className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
               <div className="flex items-start gap-2">
-                <AlertCircle size={18} className="mt-0.5 shrink-0" />
+                <AlertCircle
+                  size={18}
+                  className="mt-0.5 shrink-0"
+                />
                 <span>{error}</span>
               </div>
 
@@ -789,7 +868,9 @@ export default function StudyMaterialCMS() {
                 <input
                   type="search"
                   value={searchInput}
-                  onChange={(event) => setSearchInput(event.target.value)}
+                  onChange={(event) =>
+                    setSearchInput(event.target.value)
+                  }
                   placeholder="Search materials..."
                   className="w-full rounded-xl border border-gray-200 bg-gray-50 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-800"
                 />
@@ -842,7 +923,10 @@ export default function StudyMaterialCMS() {
           <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
             <div className="flex flex-col gap-2 border-b border-gray-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-gray-800">
               <div>
-                <h2 className="font-semibold">Study Materials</h2>
+                <h2 className="font-semibold">
+                  Study Materials
+                </h2>
+
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                   Manage your PDF learning resources.
                 </p>
@@ -859,6 +943,7 @@ export default function StudyMaterialCMS() {
                   size={30}
                   className="animate-spin text-blue-600"
                 />
+
                 <p className="text-sm text-gray-500">
                   Loading study materials...
                 </p>
@@ -869,11 +954,13 @@ export default function StudyMaterialCMS() {
                   <FolderOpen size={32} />
                 </div>
 
-                <h3 className="font-semibold">No materials found</h3>
+                <h3 className="font-semibold">
+                  No materials found
+                </h3>
 
                 <p className="mt-1 max-w-sm text-sm text-gray-500 dark:text-gray-400">
-                  No study materials match your current filters. Try changing
-                  your search or create a new material.
+                  No study materials match your current filters.
+                  Try changing your search or create a new material.
                 </p>
 
                 <button
@@ -891,12 +978,24 @@ export default function StudyMaterialCMS() {
                   <table className="w-full min-w-[950px] text-left text-sm">
                     <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-800/70 dark:text-gray-400">
                       <tr>
-                        <th className="px-5 py-4 font-semibold">Material</th>
-                        <th className="px-4 py-4 font-semibold">Category</th>
-                        <th className="px-4 py-4 font-semibold">Level</th>
-                        <th className="px-4 py-4 font-semibold">PDF Size</th>
-                        <th className="px-4 py-4 font-semibold">Status</th>
-                        <th className="px-4 py-4 font-semibold">Updated</th>
+                        <th className="px-5 py-4 font-semibold">
+                          Material
+                        </th>
+                        <th className="px-4 py-4 font-semibold">
+                          Category
+                        </th>
+                        <th className="px-4 py-4 font-semibold">
+                          Level
+                        </th>
+                        <th className="px-4 py-4 font-semibold">
+                          PDF Size
+                        </th>
+                        <th className="px-4 py-4 font-semibold">
+                          Status
+                        </th>
+                        <th className="px-4 py-4 font-semibold">
+                          Updated
+                        </th>
                         <th className="px-5 py-4 text-right font-semibold">
                           Actions
                         </th>
@@ -975,7 +1074,9 @@ export default function StudyMaterialCMS() {
                               <ActionButton
                                 title="Edit material"
                                 onClick={() => openEditModal(material)}
-                                disabled={normalizeStatus(material.status) === "ARCHIVED"}
+                                disabled={
+                                  normalizeStatus(material.status) === "ARCHIVED"
+                                }
                               >
                                 <Pencil size={17} />
                               </ActionButton>
@@ -1037,28 +1138,40 @@ export default function StudyMaterialCMS() {
 
                       <div className="mt-4 grid grid-cols-2 gap-3 border-t border-gray-100 pt-3 text-sm dark:border-gray-800">
                         <div>
-                          <p className="text-xs text-gray-500">Category</p>
+                          <p className="text-xs text-gray-500">
+                            Category
+                          </p>
+
                           <p className="mt-1 font-medium">
                             {material.category || "—"}
                           </p>
                         </div>
 
                         <div>
-                          <p className="text-xs text-gray-500">Level</p>
+                          <p className="text-xs text-gray-500">
+                            Level
+                          </p>
+
                           <p className="mt-1 font-medium">
                             {material.level || "—"}
                           </p>
                         </div>
 
                         <div>
-                          <p className="text-xs text-gray-500">PDF Size</p>
+                          <p className="text-xs text-gray-500">
+                            PDF Size
+                          </p>
+
                           <p className="mt-1 font-medium">
                             {formatSize(material.fileSizeBytes)}
                           </p>
                         </div>
 
                         <div>
-                          <p className="text-xs text-gray-500">Updated</p>
+                          <p className="text-xs text-gray-500">
+                            Updated
+                          </p>
+
                           <p className="mt-1 font-medium">
                             {formatDate(material.updatedAt)}
                           </p>
@@ -1096,7 +1209,9 @@ export default function StudyMaterialCMS() {
                         <button
                           type="button"
                           onClick={() => openEditModal(material)}
-                          disabled={normalizeStatus(material.status) === "ARCHIVED"}
+                          disabled={
+                            normalizeStatus(material.status) === "ARCHIVED"
+                          }
                           className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:hover:bg-gray-800"
                         >
                           <Pencil size={15} />
@@ -1143,7 +1258,9 @@ export default function StudyMaterialCMS() {
                 <div className="flex items-center justify-between gap-2 sm:justify-end">
                   <button
                     type="button"
-                    onClick={() => setPage((previous) => Math.max(1, previous - 1))}
+                    onClick={() =>
+                      setPage((previous) => Math.max(1, previous - 1))
+                    }
                     disabled={page <= 1}
                     className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:hover:bg-gray-800"
                   >
@@ -1183,7 +1300,9 @@ export default function StudyMaterialCMS() {
             <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4 dark:border-gray-800">
               <div>
                 <h2 className="text-lg font-bold">
-                  {editingMaterial ? "Edit Study Material" : "Add Study Material"}
+                  {editingMaterial
+                    ? "Edit Study Material"
+                    : "Add Study Material"}
                 </h2>
 
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
@@ -1202,7 +1321,10 @@ export default function StudyMaterialCMS() {
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-5 p-5">
+            <form
+              onSubmit={handleSave}
+              className="space-y-5 p-5"
+            >
               {/* TITLE */}
               <div>
                 <label className="mb-1.5 block text-sm font-medium">
@@ -1402,13 +1524,18 @@ export default function StudyMaterialCMS() {
                 >
                   {saving ? (
                     <>
-                      <Loader2 size={17} className="animate-spin" />
+                      <Loader2
+                        size={17}
+                        className="animate-spin"
+                      />
                       Saving...
                     </>
                   ) : (
                     <>
                       <Upload size={17} />
-                      {editingMaterial ? "Save Changes" : "Create Material"}
+                      {editingMaterial
+                        ? "Save Changes"
+                        : "Create Material"}
                     </>
                   )}
                 </button>
@@ -1426,7 +1553,10 @@ export default function StudyMaterialCMS() {
         <div className="fixed inset-0 z-[60] flex flex-col bg-black/80">
           <div className="flex items-center justify-between gap-3 bg-gray-950 px-4 py-3 text-white sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
-              <FileText size={21} className="shrink-0 text-red-400" />
+              <FileText
+                size={21}
+                className="shrink-0 text-red-400"
+              />
 
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-semibold sm:text-base">
@@ -1452,8 +1582,14 @@ export default function StudyMaterialCMS() {
           <div className="flex min-h-0 flex-1 items-center justify-center p-2 sm:p-4">
             {previewLoading ? (
               <div className="flex flex-col items-center gap-3 text-white">
-                <Loader2 size={35} className="animate-spin" />
-                <p className="text-sm">Loading PDF preview...</p>
+                <Loader2
+                  size={35}
+                  className="animate-spin"
+                />
+
+                <p className="text-sm">
+                  Loading PDF preview...
+                </p>
               </div>
             ) : previewUrl ? (
               <iframe
@@ -1463,7 +1599,11 @@ export default function StudyMaterialCMS() {
               />
             ) : (
               <div className="text-center text-white">
-                <AlertCircle size={30} className="mx-auto mb-3" />
+                <AlertCircle
+                  size={30}
+                  className="mx-auto mb-3"
+                />
+
                 <p>Unable to load PDF preview.</p>
               </div>
             )}

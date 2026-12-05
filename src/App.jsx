@@ -71,7 +71,7 @@ import BatchDetails from "./pages/institute/BatchDetails";
 // --------------------------------------------------
 
 import SuperAdminDashboard from "./pages/superadmin/SuperAdminDashboard";
-import StudyMaterialCMS from "./pages/superadmin/StudyMaterialCMS";
+import StudyMaterialCMS from "./pages/studyMaterial/StudyMaterialCMS";
 import UserInstituteManagement from "./pages/superadmin/UserInstituteManagement";
 import PlansPaymentsRefunds from "./pages/superadmin/PlansPaymentsRefunds";
 import AISettingsUsage from "./pages/superadmin/AISettingsUsage";
@@ -301,10 +301,9 @@ export default function App() {
           />
 
           <Route
-            path="/institute/study-resources"
-            element={<StudyResources />}
+            path="/institute/study-materials"
+            element={<StudyMaterialCMS />}
           />
-
           <Route
             path="/institute/billing"
             element={<Billing />}
@@ -367,6 +366,11 @@ export default function App() {
             element={<LiveSpeakingTest />}
           />
 
+          <Route
+            path="/trainer/study-materials"
+            element={<StudyMaterialCMS />}
+          />
+
           {/* Shared Chat */}
 
           <Route
@@ -398,7 +402,6 @@ export default function App() {
             path="/superadmin/study-materials"
             element={<StudyMaterialCMS />}
           />
-
           <Route
             path="/superadmin/users-institutes"
             element={<UserInstituteManagement />}

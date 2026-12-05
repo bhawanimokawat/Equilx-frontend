@@ -59,7 +59,7 @@ const menuItems = [
   },
   {
     name: "Study Resources",
-    path: "/institute/study-resources",
+    path: "/institute/study-materials",
     icon: BookMarked,
   },
   {

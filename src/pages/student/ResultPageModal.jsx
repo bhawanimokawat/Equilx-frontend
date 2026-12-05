@@ -43,11 +43,19 @@ export const SKILLS = [
   { name: "Speaking", icon: Mic, color: "#00A879", bg: "bg-[#E5F9F1] dark:bg-[#183A31]" },
 ];
 
+const SKILL_NAMES = SKILLS.map((s) => s.name);
+
 export const TEXT_MAIN = "text-[#252333] dark:text-white";
 export const TEXT_MUTED = "text-[#898394] dark:text-[#AAA5B4]";
 export const TEXT_SOFT = "text-[#716A7B] dark:text-[#C6C0CD]";
 export const BORDER = "border-[#E8EAF0] dark:border-[#393440]";
 export const SURFACE = "bg-[#F8F7FA] dark:bg-[#292530]";
+
+// highlight styles used inside feedback text
+const MARK_BAD = "bg-[#FFE0E8] text-[#B4213F] dark:bg-[#4A2230] dark:text-[#FF9BAF]";
+const MARK_GOOD = "bg-[#D5F6E8] text-[#006B4A] dark:bg-[#183A31] dark:text-[#9DE8C9]";
+const MARK_WARN = "bg-[#FFEFD0] text-[#9A6410] dark:bg-[#443323] dark:text-[#F2C27A]";
+const MARK_INFO = "bg-[#EFE3FF] text-[#6B21D6] dark:bg-[#2E2342] dark:text-[#C9A7FF]";
 
 // =====================================================
 // HELPERS
@@ -250,14 +258,25 @@ const getQuestionStatus = (question) => {
   return "pending";
 };
 
-const hasPendingEvaluation = (status) => {
-  const sections = status?.sections || status?.evaluationStatus || status?.statuses || {};
+const getStatusSections = (status) =>
+  status?.sections || status?.evaluationStatus || status?.statuses || {};
 
-  const values = Array.isArray(sections)
-    ? sections.map((item) => item?.status || item?.evaluationStatus)
-    : Object.values(sections).map((item) =>
-        typeof item === "object" ? item?.status || item?.evaluationStatus : item
-      );
+const getStatusEntries = (status) => {
+  const sections = getStatusSections(status);
+
+  return Array.isArray(sections)
+    ? sections.map((item) => [
+        item?.section || item?.module || item?.name || "Section",
+        item?.status || item?.evaluationStatus || "UNKNOWN",
+      ])
+    : Object.entries(sections).map(([name, value]) => [
+        name,
+        typeof value === "object" ? value?.status || value?.evaluationStatus : value,
+      ]);
+};
+
+const hasPendingEvaluation = (status) => {
+  const values = getStatusEntries(status).map(([, value]) => value);
 
   const overall = String(status?.overallStatus || status?.status || "").toUpperCase();
 
@@ -288,9 +307,10 @@ const getCriterionLabel = (label) => {
 
   if (normalized.includes("task achievement")) return "Task Achievement";
   if (normalized.includes("task response")) return "Task Response";
+  if (normalized.includes("coherence") && normalized.includes("fluency")) return "Fluency & Coherence";
   if (normalized.includes("coherence")) return "Coherence & Cohesion";
   if (normalized.includes("lexical")) return "Lexical Resource";
-  if (normalized.includes("grammatical") || normalized.includes("grammar")) return "Grammar";
+  if (normalized.includes("grammatical") || normalized.includes("grammar")) return "Grammatical Range & Accuracy";
   if (normalized.includes("fluency")) return "Fluency & Coherence";
   if (normalized.includes("pronunciation")) return "Pronunciation";
 
@@ -447,7 +467,7 @@ export function MetricCard({ label, value, icon: Icon, color, bg }) {
 }
 
 // =====================================================
-// ANSWER REVIEW
+// ANSWER REVIEW (Listening + Reading)
 // =====================================================
 
 const ANSWER_STYLE = {
@@ -636,7 +656,7 @@ function AnswerReview({ review, loading, error }) {
 }
 
 // =====================================================
-// AI FEEDBACK (writing + speaking)
+// AI FEEDBACK HELPERS (writing + speaking)
 // =====================================================
 
 const parseJson = (value) => {
@@ -669,6 +689,8 @@ const toList = (v) =>
   Array.isArray(v) ? v.map(plain).filter(Boolean) : typeof v === "string" && v ? [v] : [];
 
 const countWords = (text) => String(text || "").trim().split(/\s+/).filter(Boolean).length;
+
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const BAND_FIELDS = [
   ["Task Achievement", "taskAchievementBand"],
@@ -807,6 +829,16 @@ const collectItems = (feedback, section) => {
   return out;
 };
 
+// Writing / Speaking items with their normalised evaluation, filtered to the right section.
+const buildFeedbackItems = (feedback, section) =>
+  collectItems(feedback, section)
+    .map((item) => ({
+      ...item,
+      data: item.evaluation ? normalizeEvaluation(item.evaluation, item.submission) : null,
+    }))
+    // A single top-level evaluation belongs to Writing or Speaking, not both.
+    .filter((item) => !item.direct || item.data?.isSpeaking === (section === "Speaking"));
+
 const STOP_WORDS = new Set([
   "about", "after", "again", "also", "because", "before", "between", "could",
   "during", "their", "there", "these", "they", "this", "those", "through",
@@ -831,6 +863,8 @@ const findRepeatedWords = (text) => {
     .slice(0, 8);
 };
 
+const FILLER_REGEX = /(?<![A-Za-z])(um+|uh+|er+|erm|you know|i mean)(?![A-Za-z])/gi;
+
 const getBandTone = (value) => {
   const band = Number(value);
 
@@ -849,21 +883,114 @@ const getBandTone = (value) => {
   return { label: "Priority", text: "text-[#E11D48] dark:text-[#FF9BAF]", chip: "bg-[#FFE8EE] dark:bg-[#4A2230]", bar: "#FF456C" };
 };
 
-function CriteriaRow({ name, band, feedback, isFocus }) {
+// =====================================================
+// HIGHLIGHT HELPERS
+// =====================================================
+
+// Wraps every phrase in `marks` ({ text, className }) found inside `text`.
+function Highlight({ text, marks = [] }) {
+  if (!text) return null;
+
+  const valid = marks.filter((m) => m?.text && String(m.text).trim().length > 2);
+  if (!valid.length) return <>{text}</>;
+
+  const map = new Map(valid.map((m) => [String(m.text).trim().toLowerCase(), m.className]));
+  const pattern = [...map.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegex)
+    .join("|");
+
+  let regex;
+  try {
+    regex = new RegExp(`(?<![A-Za-z])(${pattern})(?![A-Za-z])`, "gi");
+  } catch {
+    return <>{text}</>;
+  }
+
+  return text.split(regex).map((part, i) => {
+    const cls = map.get(String(part).toLowerCase());
+    return cls ? (
+      <mark key={i} className={`rounded px-1 py-0.5 font-bold ${cls}`}>
+        {part}
+      </mark>
+    ) : (
+      <span key={i}>{part}</span>
+    );
+  });
+}
+
+// Bolds anything the AI put inside quotes, e.g. 'decline of 15 percentage points'.
+function QuotedText({ text }) {
+  if (!text) return null;
+
+  const parts = String(text).split(/((?<!\w)'[^']{3,70}'(?!\w)|"[^"]{3,70}")/g);
+
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <mark key={i} className={`rounded px-1 py-0.5 font-bold ${MARK_INFO}`}>
+            {part}
+          </mark>
+        ) : (
+          <span key={i}>{part}</span>
+        )
+      )}
+    </>
+  );
+}
+
+// Splits criterion feedback into "what the AI saw" and "how to improve".
+function CriterionFeedback({ text }) {
+  if (!text) return null;
+
+  const value = String(text);
+  const index = value.search(/\bTo improve\b/i);
+  const assessment = index > 0 ? value.slice(0, index).trim() : value.trim();
+  const tip = index > 0 ? value.slice(index).replace(/^To improve[,:]?\s*/i, "").trim() : "";
+
+  return (
+    <div className="mt-4 space-y-3">
+      <div>
+        <p className={`mb-1 text-[10px] font-extrabold uppercase tracking-wider ${TEXT_MUTED}`}>
+          Assessment
+        </p>
+        <p className={`text-xs leading-6 ${TEXT_SOFT}`}>
+          <QuotedText text={assessment} />
+        </p>
+      </div>
+
+      {tip && (
+        <div className="rounded-lg bg-[#FFF8E8] p-3 dark:bg-[#3A2E20]">
+          <p className="mb-1 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#B7791F] dark:text-[#F2C27A]">
+            <Lightbulb size={12} />
+            How to improve
+          </p>
+          <p className={`text-xs leading-6 ${TEXT_SOFT}`}>
+            <QuotedText text={tip} />
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// =====================================================
+// AI FEEDBACK UI
+// =====================================================
+
+function CriteriaCard({ name, band, feedback, isFocus }) {
   const score = Number(band);
   const valid = Number.isFinite(score);
   const tone = getBandTone(score);
 
   return (
-    <div className={`rounded-xl border p-4 ${BORDER}`}>
-      <div className="flex items-center gap-3">
-        <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-lg font-black ${tone.chip} ${tone.text}`}>
-          {valid ? score.toFixed(1) : "—"}
-        </span>
+    <div className={`flex min-w-0 flex-col rounded-2xl border p-4 sm:p-5 ${BORDER}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className={`text-sm font-extrabold leading-5 ${TEXT_MAIN}`}>{getCriterionLabel(name)}</p>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className={`text-sm font-extrabold ${TEXT_MAIN}`}>{getCriterionLabel(name)}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${tone.chip} ${tone.text}`}>
               {tone.label}
             </span>
@@ -873,17 +1000,21 @@ function CriteriaRow({ name, band, feedback, isFocus }) {
               </span>
             )}
           </div>
-
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#EEEDF2] dark:bg-[#393440]">
-            <div
-              className="h-full rounded-full transition-all duration-500"
-              style={{ width: `${valid ? Math.min((score / 9) * 100, 100) : 0}%`, backgroundColor: tone.bar }}
-            />
-          </div>
         </div>
+
+        <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-2xl font-black ${tone.chip} ${tone.text}`}>
+          {valid ? score.toFixed(1) : "—"}
+        </span>
       </div>
 
-      {feedback && <p className={`mt-3 text-xs leading-6 ${TEXT_SOFT}`}>{feedback}</p>}
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#EEEDF2] dark:bg-[#393440]">
+        <div
+          className="h-full rounded-full transition-all duration-500"
+          style={{ width: `${valid ? Math.min((score / 9) * 100, 100) : 0}%`, backgroundColor: tone.bar }}
+        />
+      </div>
+
+      <CriterionFeedback text={feedback} />
     </div>
   );
 }
@@ -910,7 +1041,9 @@ function PointList({ title, items, good }) {
             >
               {i + 1}
             </span>
-            <p className={`text-xs leading-6 ${TEXT_SOFT}`}>{item}</p>
+            <p className={`text-xs leading-6 ${TEXT_SOFT}`}>
+              <QuotedText text={item} />
+            </p>
           </li>
         ))}
       </ul>
@@ -918,19 +1051,35 @@ function PointList({ title, items, good }) {
   );
 }
 
-function TextBox({ title, text, good }) {
+function Legend({ items }) {
+  if (!items.length) return null;
+
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      {items.map(([label, cls]) => (
+        <span key={label} className={`rounded px-2 py-0.5 text-[10px] font-bold ${cls}`}>
+          {label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function TextBox({ title, text, good, marks }) {
   return (
     <div className={`min-w-0 rounded-xl border p-4 ${BORDER} ${good ? "bg-[#F3FCF8] dark:bg-[#152B25]" : SURFACE}`}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className={`text-[11px] font-extrabold ${good ? "text-[#008A60] dark:text-[#7FE0BC]" : TEXT_MAIN}`}>{title}</p>
         <p className={`text-[10px] font-semibold ${TEXT_MUTED}`}>{countWords(text)} words</p>
       </div>
-      <p className={`whitespace-pre-wrap text-xs leading-7 ${TEXT_SOFT}`}>{text}</p>
+      <p className={`whitespace-pre-wrap break-words text-xs leading-7 ${TEXT_SOFT}`}>
+        <Highlight text={text} marks={marks} />
+      </p>
     </div>
   );
 }
 
-function ResponseCompare({ original, improved, originalLabel }) {
+function ResponseCompare({ original, improved, originalLabel, originalMarks, improvedMarks, legend }) {
   const both = Boolean(original && improved);
   const [mode, setMode] = useState(both ? "compare" : original ? "original" : "improved");
 
@@ -945,8 +1094,8 @@ function ResponseCompare({ original, improved, originalLabel }) {
   return (
     <div>
       <SectionTitle
-        title="Your answer and the improved version"
-        subtitle="Compare what you said or wrote with a stronger model answer."
+        title="Your answer vs improved version"
+        subtitle="Highlighted parts show what to fix and how the improved answer fixes it."
         action={
           <div className={`flex rounded-xl border p-1 ${BORDER}`}>
             {modes.map(([id, label]) => (
@@ -963,12 +1112,14 @@ function ResponseCompare({ original, improved, originalLabel }) {
         }
       />
 
-      {mode === "original" && <TextBox title={originalLabel} text={original} />}
-      {mode === "improved" && <TextBox title="Improved answer" text={improved} good />}
+      <Legend items={legend} />
+
+      {mode === "original" && <TextBox title={originalLabel} text={original} marks={originalMarks} />}
+      {mode === "improved" && <TextBox title="Improved answer" text={improved} good marks={improvedMarks} />}
       {mode === "compare" && (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <TextBox title={originalLabel} text={original} />
-          <TextBox title="Improved answer" text={improved} good />
+          <TextBox title={originalLabel} text={original} marks={originalMarks} />
+          <TextBox title="Improved answer" text={improved} good marks={improvedMarks} />
         </div>
       )}
     </div>
@@ -982,7 +1133,7 @@ function Corrections({ items }) {
     <div>
       <h4 className={`mb-3 flex items-center gap-2 text-sm font-extrabold ${TEXT_MAIN}`}>
         <MessageSquareText size={16} className="text-[#2784FF]" />
-        Sentence corrections
+        Sentence corrections ({items.length})
       </h4>
 
       <div className="space-y-3">
@@ -990,16 +1141,16 @@ function Corrections({ items }) {
           <div key={i} className={`rounded-xl border p-4 ${BORDER}`}>
             <p className="rounded-lg bg-[#FFF0F3] p-3 text-xs leading-6 text-[#B93A56] dark:bg-[#38202B] dark:text-[#FFB0C0]">
               <span className="font-extrabold">Before: </span>
-              {item?.original || "—"}
+              <span className="line-through decoration-[#FF456C]/60">{item?.original || "—"}</span>
             </p>
             <p className="mt-2 rounded-lg bg-[#E5F9F1] p-3 text-xs leading-6 text-[#006B4A] dark:bg-[#183A31] dark:text-[#9DE8C9]">
               <span className="font-extrabold">After: </span>
-              {item?.corrected || "—"}
+              <span className="font-semibold">{item?.corrected || "—"}</span>
             </p>
             {item?.explanation && (
               <p className={`mt-3 text-xs leading-6 ${TEXT_MUTED}`}>
                 <span className={`font-extrabold ${TEXT_MAIN}`}>Why: </span>
-                {item.explanation}
+                <QuotedText text={item.explanation} />
               </p>
             )}
           </div>
@@ -1009,10 +1160,25 @@ function Corrections({ items }) {
   );
 }
 
+function StatChip({ label, value, tone }) {
+  return (
+    <div className={`rounded-xl px-3 py-2 ${tone || "bg-white dark:bg-[#211e27]"}`}>
+      <p className={`text-[10px] font-bold ${TEXT_MUTED}`}>{label}</p>
+      <p className={`text-sm font-black ${TEXT_MAIN}`}>{value}</p>
+    </div>
+  );
+}
+
 function AiEvaluation({ data }) {
   const tone = getBandTone(data.band);
   const speaking = data.isSpeaking;
+
   const repeated = useMemo(() => findRepeatedWords(data.original), [data.original]);
+
+  const fillerCount = useMemo(
+    () => (speaking ? (String(data.original).match(FILLER_REGEX) || []).length : 0),
+    [data.original, speaking]
+  );
 
   const lowest = useMemo(() => {
     const scored = data.criteria
@@ -1025,10 +1191,45 @@ function AiEvaluation({ data }) {
     return scored.every((c) => c.band === min.band) ? null : min.name;
   }, [data.criteria]);
 
+  // phrases highlighted inside the user's own answer
+  const originalMarks = useMemo(() => {
+    const marks = [];
+
+    data.corrections.forEach((c) => {
+      if (c?.original) marks.push({ text: c.original, className: MARK_BAD });
+    });
+
+    repeated.forEach(([word]) => marks.push({ text: word, className: MARK_WARN }));
+
+    if (speaking) {
+      (String(data.original).match(FILLER_REGEX) || []).forEach((f) =>
+        marks.push({ text: f, className: MARK_WARN })
+      );
+    }
+
+    return marks;
+  }, [data.corrections, data.original, repeated, speaking]);
+
+  // phrases highlighted inside the improved answer
+  const improvedMarks = useMemo(
+    () =>
+      data.corrections
+        .filter((c) => c?.corrected)
+        .map((c) => ({ text: c.corrected, className: MARK_GOOD })),
+    [data.corrections]
+  );
+
+  const legend = [
+    data.corrections.length > 0 && ["Needs correction", MARK_BAD],
+    (repeated.length > 0 || fillerCount > 0) && [speaking ? "Repeated / filler words" : "Repeated words", MARK_WARN],
+    data.corrections.length > 0 && ["Corrected version", MARK_GOOD],
+  ].filter(Boolean);
+
   const title = speaking ? `Speaking Part ${data.part ?? 1}` : `Writing Task ${data.task ?? 1}`;
 
   return (
     <div className="space-y-6">
+      {/* Band header */}
       <div className="rounded-2xl bg-[#FFF0F3] p-4 dark:bg-[#38202B] sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
@@ -1037,9 +1238,6 @@ function AiEvaluation({ data }) {
               AI {speaking ? "speaking" : "writing"} assessment
             </p>
             <p className={`mt-2 text-lg font-black ${TEXT_MAIN}`}>{title}</p>
-            {data.original && (
-              <p className={`mt-1 text-[11px] ${TEXT_MUTED}`}>{countWords(data.original)} words</p>
-            )}
           </div>
 
           <div className="flex items-center gap-3">
@@ -1053,6 +1251,16 @@ function AiEvaluation({ data }) {
           </div>
         </div>
 
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <StatChip label={speaking ? "Transcript words" : "Words written"} value={countWords(data.original) || "—"} />
+          <StatChip label="Criteria scored" value={data.criteria.length || "—"} />
+          <StatChip label="Corrections" value={data.corrections.length} />
+          <StatChip
+            label={speaking ? "Filler words" : "Repeated words"}
+            value={speaking ? fillerCount : repeated.length}
+          />
+        </div>
+
         <p className="mt-4 flex items-start gap-2 text-[10px] leading-5 text-[#9C5365] dark:text-[#DFA4B1]">
           <AlertCircle size={13} className="mt-0.5 shrink-0" />
           {data.official
@@ -1064,7 +1272,7 @@ function AiEvaluation({ data }) {
       {data.question && (
         <div className={`rounded-xl p-4 ${SURFACE}`}>
           <p className={`text-[11px] font-extrabold ${TEXT_MAIN}`}>Question</p>
-          <p className={`mt-1 text-xs leading-6 ${TEXT_SOFT}`}>{data.question}</p>
+          <p className={`mt-1 whitespace-pre-wrap text-xs leading-6 ${TEXT_SOFT}`}>{data.question}</p>
         </div>
       )}
 
@@ -1075,13 +1283,17 @@ function AiEvaluation({ data }) {
         </div>
       )}
 
+      {/* Criteria */}
       <div>
-        <SectionTitle title="Score breakdown" subtitle="What each IELTS criterion says about your performance." />
+        <SectionTitle
+          title="Score breakdown"
+          subtitle="Each IELTS criterion with your band, what the AI noticed and how to improve it."
+        />
 
         {data.criteria.length ? (
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {data.criteria.map(([name, v]) => (
-              <CriteriaRow key={name} name={name} band={v?.band} feedback={v?.feedback} isFocus={name === lowest} />
+              <CriteriaCard key={name} name={name} band={v?.band} feedback={v?.feedback} isFocus={name === lowest} />
             ))}
           </div>
         ) : (
@@ -1095,7 +1307,9 @@ function AiEvaluation({ data }) {
             <MessageSquareText size={16} className="text-[#2784FF]" />
             Overall feedback
           </p>
-          <p className={`mt-2 whitespace-pre-wrap text-xs leading-6 ${TEXT_SOFT}`}>{data.summary}</p>
+          <p className={`mt-2 whitespace-pre-wrap text-xs leading-6 ${TEXT_SOFT}`}>
+            <QuotedText text={data.summary} />
+          </p>
         </div>
       )}
 
@@ -1115,7 +1329,7 @@ function AiEvaluation({ data }) {
           <p className={`mt-1 text-[11px] ${TEXT_MUTED}`}>Try synonyms to show a wider vocabulary.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {repeated.map(([word, count]) => (
-              <span key={word} className="rounded-lg bg-[#FFF4E5] px-3 py-1.5 text-xs font-bold text-[#B7791F] dark:bg-[#443323] dark:text-[#F2C27A]">
+              <span key={word} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${MARK_WARN}`}>
                 {word} ×{count}
               </span>
             ))}
@@ -1127,6 +1341,9 @@ function AiEvaluation({ data }) {
         original={data.original}
         improved={data.improved}
         originalLabel={speaking ? "Your transcript" : "Your answer"}
+        originalMarks={originalMarks}
+        improvedMarks={improvedMarks}
+        legend={legend}
       />
 
       <Corrections items={data.corrections} />
@@ -1146,17 +1363,14 @@ function AiEvaluation({ data }) {
   );
 }
 
+// One section = Writing OR Speaking. Task / part pills switch between submissions.
 function FeedbackSection({ feedback, loading, error, section }) {
+  const [selected, setSelected] = useState(0);
+
+  const items = useMemo(() => buildFeedbackItems(feedback, section), [feedback, section]);
+
   if (loading) return <LoadingState text="Loading feedback..." />;
   if (error) return <ErrorBox message={error} />;
-
-  const items = collectItems(feedback, section)
-    .map((item) => ({
-      ...item,
-      data: item.evaluation ? normalizeEvaluation(item.evaluation, item.submission) : null,
-    }))
-    // A single top-level evaluation belongs to Writing or Speaking, not both.
-    .filter((item) => !item.direct || item.data?.isSpeaking === (section === "Speaking"));
 
   if (!items.length) {
     return (
@@ -1167,26 +1381,58 @@ function FeedbackSection({ feedback, loading, error, section }) {
     );
   }
 
+  const index = Math.min(selected, items.length - 1);
+  const current = items[index];
+
+  const labelFor = (item, i) =>
+    section === "Writing"
+      ? `Task ${item.data?.task ?? item.submission?.taskNumber ?? i + 1}`
+      : `Part ${item.data?.part ?? item.submission?.partNumber ?? i + 1}`;
+
   return (
-    <div className="space-y-8">
-      {items.map((item, index) =>
-        item.data ? (
-          <AiEvaluation key={item.submission?.id || index} data={item.data} />
-        ) : (
-          <div key={item.submission?.id || index} className={`rounded-xl border p-4 ${BORDER}`}>
-            <div className="flex items-center justify-between gap-2">
-              <p className={`text-sm font-extrabold ${TEXT_MAIN}`}>
-                {section === "Writing"
-                  ? `Writing Task ${item.submission?.taskNumber || index + 1}`
-                  : `Speaking Part ${item.submission?.partNumber || index + 1}`}
-              </p>
-              <StatusBadge status="PENDING" />
-            </div>
-            <p className={`mt-2 text-xs ${TEXT_MUTED}`}>
-              Your submission is saved. Its evaluation is not ready yet.
+    <div className="space-y-5">
+      {items.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          {items.map((item, i) => {
+            const band = item.data?.band;
+
+            return (
+              <button
+                key={item.submission?.id || i}
+                type="button"
+                onClick={() => setSelected(i)}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-[11px] font-extrabold transition ${
+                  i === index
+                    ? "border-[#FF456C] bg-[#FF456C] text-white"
+                    : `bg-white hover:border-[#FFB3C2] dark:bg-[#211e27] ${BORDER} ${TEXT_SOFT}`
+                }`}
+              >
+                {labelFor(item, i)}
+                {band ? (
+                  <span className={`rounded-md px-1.5 py-0.5 text-[10px] ${i === index ? "bg-white/25" : "bg-[#F4F3F7] dark:bg-[#292530]"}`}>
+                    {Number(band).toFixed(1)}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {current.data ? (
+        <AiEvaluation key={current.submission?.id || index} data={current.data} />
+      ) : (
+        <div className={`rounded-xl border p-4 ${BORDER}`}>
+          <div className="flex items-center justify-between gap-2">
+            <p className={`text-sm font-extrabold ${TEXT_MAIN}`}>
+              {section === "Writing" ? "Writing" : "Speaking"} {labelFor(current, index)}
             </p>
+            <StatusBadge status="PENDING" />
           </div>
-        )
+          <p className={`mt-2 text-xs ${TEXT_MUTED}`}>
+            Your submission is saved. Its evaluation is not ready yet.
+          </p>
+        </div>
       )}
     </div>
   );
@@ -1196,7 +1442,7 @@ function FeedbackSection({ feedback, loading, error, section }) {
 // EVALUATION STATUS
 // =====================================================
 
-function EvaluationStatus({ status, loading, error, isPolling }) {
+function EvaluationStatus({ status, loading, error, isPolling, visibleSkills }) {
   if (loading) return <LoadingState text="Checking status..." />;
   if (error) return <ErrorBox message={error} />;
 
@@ -1209,14 +1455,13 @@ function EvaluationStatus({ status, loading, error, isPolling }) {
     );
   }
 
-  const sections = status?.sections || status?.evaluationStatus || status?.statuses || {};
+  const allEntries = getStatusEntries(status);
 
-  const entries = Array.isArray(sections)
-    ? sections.map((item) => [
-        item?.section || item?.module || item?.name || "Section",
-        item?.status || item?.evaluationStatus || "UNKNOWN",
-      ])
-    : Object.entries(sections);
+  // Practice attempts only show the module that was taken.
+  const filtered = allEntries.filter(([section]) =>
+    visibleSkills.some((skill) => String(section).toUpperCase().includes(skill.toUpperCase()))
+  );
+  const entries = filtered.length ? filtered : allEntries;
 
   return (
     <div className="space-y-4">
@@ -1249,10 +1494,7 @@ function EvaluationStatus({ status, loading, error, isPolling }) {
 
       {entries.length ? (
         <div className="space-y-2">
-          {entries.map(([section, value]) => {
-            const sectionStatus =
-              typeof value === "object" ? value?.status || value?.evaluationStatus : value;
-
+          {entries.map(([section, sectionStatus]) => {
             const upper = String(section).toUpperCase();
 
             const Icon = upper.includes("LISTENING")
@@ -1291,6 +1533,72 @@ function EvaluationStatus({ status, loading, error, isPolling }) {
     </div>
   );
 }
+
+// =====================================================
+// WHICH MODULES TO SHOW
+// =====================================================
+//
+// MOCK test      -> always all 4 modules.
+// PRACTICE test  -> only the module the student actually took.
+
+const NOT_TAKEN = ["NOT_APPLICABLE", "NOT_STARTED", "SKIPPED", "NONE", "N/A"];
+
+const skillFromText = (value) => {
+  const upper = String(value || "").toUpperCase();
+  return SKILL_NAMES.find((name) => upper.includes(name.toUpperCase())) || null;
+};
+
+const getVisibleSkills = (test, isPractice, reviewData, feedbackData, statusData) => {
+  if (!isPractice) return SKILL_NAMES;
+
+  // 1. Explicit module field on the attempt / result
+  const raw = test?.raw || {};
+  const detail = test?.detail || {};
+
+  const candidates = [
+    raw.module, raw.section, raw.skill, raw.moduleType, raw.practiceModule, raw.testType,
+    raw.test?.module, raw.test?.skill, raw.test?.section, raw.test?.type,
+    raw.testVersion?.test?.module, raw.testVersion?.test?.skill,
+    detail.module, detail.section, detail.skill, detail.moduleType, detail.practiceModule,
+    detail.test?.module, detail.test?.skill, detail.test?.section, detail.test?.type,
+  ];
+
+  const explicit = candidates.map(skillFromText).filter(Boolean);
+  if (explicit.length) return SKILL_NAMES.filter((name) => explicit.includes(name));
+
+  // 2. Infer from the data we actually have
+  const found = new Set();
+
+  SKILL_NAMES.forEach((name) => {
+    const key = name.toLowerCase();
+    if (Number(test?.[key]) > 0) found.add(name);
+  });
+
+  if (test?.listeningRaw) found.add("Listening");
+  if (test?.readingRaw) found.add("Reading");
+
+  getQuestionSections(reviewData).forEach((section) => {
+    const name = skillFromText(section?.section || section?.name);
+    if (name && getSectionQuestions(section).length) found.add(name);
+  });
+
+  if (buildFeedbackItems(feedbackData, "Writing").length) found.add("Writing");
+  if (buildFeedbackItems(feedbackData, "Speaking").length) found.add("Speaking");
+
+  // 3. Status entries, only when the server marks other modules as not applicable
+  const statusEntries = getStatusEntries(statusData);
+  const hasSkipped = statusEntries.some(([, value]) => NOT_TAKEN.includes(String(value || "").toUpperCase()));
+
+  if (hasSkipped) {
+    statusEntries.forEach(([section, value]) => {
+      const name = skillFromText(section);
+      if (name && !NOT_TAKEN.includes(String(value || "").toUpperCase())) found.add(name);
+    });
+  }
+
+  const result = SKILL_NAMES.filter((name) => found.has(name));
+  return result.length ? result : SKILL_NAMES;
+};
 
 // =====================================================
 // RESULT MODAL (used by the Exam page and the Progress page)
@@ -1462,6 +1770,32 @@ export default function ResultPageModal({
 
   const isPractice = test.usageType === "PRACTICE";
 
+  // Mock = all 4 modules. Practice = only the module that was taken.
+  const visibleSkills = useMemo(
+    () => getVisibleSkills(test, isPractice, reviewData, feedbackData, statusData),
+    [test, isPractice, reviewData, feedbackData, statusData]
+  );
+
+  const visibleSkillCards = SKILLS.filter((skill) => visibleSkills.includes(skill.name));
+  const singleSkill = visibleSkillCards.length === 1 ? visibleSkillCards[0] : null;
+
+  const tabs = [
+    { label: "Overview", icon: BarChart3 },
+    (visibleSkills.includes("Listening") || visibleSkills.includes("Reading")) && {
+      label: "Answer Review",
+      icon: ClipboardCheck,
+    },
+    visibleSkills.includes("Writing") && { label: "Writing Feedback", icon: PenLine },
+    visibleSkills.includes("Speaking") && { label: "Speaking Feedback", icon: Mic },
+    { label: "Status", icon: Activity },
+  ].filter(Boolean);
+
+  const currentTab = tabs.some((t) => t.label === activeTab) ? activeTab : "Overview";
+
+  // ring shows the module band for a single-module practice, otherwise the overall band
+  const ringScore = singleSkill ? test[singleSkill.name.toLowerCase()] || 0 : test.band || 0;
+  const ringLabel = singleSkill ? singleSkill.name : "Overall";
+
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm sm:p-4"
@@ -1479,7 +1813,9 @@ export default function ResultPageModal({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-extrabold text-[#FF456C]">
-              {isPractice ? "Practice result" : "Mock test result"}
+              {isPractice
+                ? `Practice result${singleSkill ? ` · ${singleSkill.name}` : ""}`
+                : "Mock test result · 4 modules"}
             </p>
             <h2 id="test-modal-title" className="mt-1 break-words text-xl font-black">
               {test.name}
@@ -1505,12 +1841,7 @@ export default function ResultPageModal({
 
         {/* TABS */}
         <div className={`mt-5 flex flex-wrap gap-2 border-b pb-4 ${BORDER}`}>
-          {[
-            { label: "Overview", icon: BarChart3 },
-            { label: "Answer Review", icon: ClipboardCheck },
-            { label: "AI Feedback", icon: Sparkles },
-            { label: "Status", icon: Activity },
-          ].map((tab) => {
+          {tabs.map((tab) => {
             const Icon = tab.icon;
 
             return (
@@ -1519,7 +1850,7 @@ export default function ResultPageModal({
                 type="button"
                 onClick={() => setActiveTab(tab.label)}
                 className={`inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-[11px] font-extrabold transition ${
-                  activeTab === tab.label
+                  currentTab === tab.label
                     ? "bg-[#FF456C] text-white"
                     : `border hover:border-[#FFB3C2] ${BORDER} ${TEXT_SOFT}`
                 }`}
@@ -1532,7 +1863,7 @@ export default function ResultPageModal({
         </div>
 
         {/* OVERVIEW */}
-        {activeTab === "Overview" && (
+        {currentTab === "Overview" && (
           <div className="mt-5">
             {detailLoading && (
               <p className={`mb-4 flex items-center gap-2 text-xs font-semibold ${TEXT_MUTED}`}>
@@ -1542,21 +1873,27 @@ export default function ResultPageModal({
             )}
 
             <div className="flex flex-wrap items-center gap-5 rounded-2xl bg-[#FFF0F3] p-4 dark:bg-[#38202B]">
-              <BandRing score={test.band || 0} size={110} stroke={9} label="Overall" />
+              <BandRing score={ringScore} size={110} stroke={9} label={ringLabel} />
 
               <div>
-                <p className={`text-xs ${TEXT_MUTED}`}>Overall band</p>
+                <p className={`text-xs ${TEXT_MUTED}`}>
+                  {singleSkill ? `${singleSkill.name} band` : "Overall band"}
+                </p>
                 <p className="mt-1 text-3xl font-black">
-                  {test.band > 0 ? test.band.toFixed(1) : "—"}
+                  {ringScore > 0 ? Number(ringScore).toFixed(1) : "—"}
                 </p>
                 <p className={`mt-1 text-xs ${TEXT_SOFT}`}>Target: {target.toFixed(1)}</p>
               </div>
             </div>
 
-            <h3 className="mt-5 text-sm font-extrabold">Skill breakdown</h3>
+            <h3 className="mt-5 text-sm font-extrabold">
+              {singleSkill ? "Module result" : "Skill breakdown"}
+            </h3>
 
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {SKILLS.map((skill) => {
+            <div
+              className={`mt-3 grid grid-cols-1 gap-3 ${singleSkill ? "" : "sm:grid-cols-2"}`}
+            >
+              {visibleSkillCards.map((skill) => {
                 const Icon = skill.icon;
                 const key = skill.name.toLowerCase();
                 const score = test[key] || 0;
@@ -1587,8 +1924,10 @@ export default function ResultPageModal({
                             : "—"}
                       </p>
 
-                      {rawScore && score <= 0 && (
-                        <p className={`text-[10px] ${TEXT_MUTED}`}>{rawScore.accuracy}% accuracy</p>
+                      {rawScore && (
+                        <p className={`text-[10px] ${TEXT_MUTED}`}>
+                          {rawScore.rawScore}/{rawScore.maximumScore} correct · {rawScore.accuracy}% accuracy
+                        </p>
                       )}
                     </div>
                   </div>
@@ -1599,49 +1938,54 @@ export default function ResultPageModal({
         )}
 
         {/* ANSWER REVIEW */}
-        {activeTab === "Answer Review" && (
+        {currentTab === "Answer Review" && (
           <div className="mt-5">
             <SectionTitle
-              title="Listening & Reading review"
+              title={
+                visibleSkills.includes("Listening") && visibleSkills.includes("Reading")
+                  ? "Listening & Reading review"
+                  : `${visibleSkills.includes("Listening") ? "Listening" : "Reading"} review`
+              }
               subtitle="Compare your answers with the correct ones."
             />
             <AnswerReview review={reviewData} loading={reviewLoading} error={reviewError} />
           </div>
         )}
 
-        {/* AI FEEDBACK */}
-        {activeTab === "AI Feedback" && (
-          <div className="mt-5 space-y-6">
-            <div>
-              <SectionTitle
-                title="Writing evaluation"
-                subtitle="Detailed AI assessment, criteria, strengths and improvements."
-              />
-              <FeedbackSection
-                feedback={feedbackData}
-                loading={feedbackLoading}
-                error={feedbackError}
-                section="Writing"
-              />
-            </div>
+        {/* WRITING FEEDBACK */}
+        {currentTab === "Writing Feedback" && (
+          <div className="mt-5">
+            <SectionTitle
+              title="Writing feedback"
+              subtitle="Band score for each criterion, strengths, improvements and a corrected version of your answer."
+            />
+            <FeedbackSection
+              feedback={feedbackData}
+              loading={feedbackLoading}
+              error={feedbackError}
+              section="Writing"
+            />
+          </div>
+        )}
 
-            <div className={`border-t pt-5 ${BORDER}`}>
-              <SectionTitle
-                title="Speaking evaluation"
-                subtitle="Speaking feedback and evaluation details."
-              />
-              <FeedbackSection
-                feedback={feedbackData}
-                loading={feedbackLoading}
-                error={feedbackError}
-                section="Speaking"
-              />
-            </div>
+        {/* SPEAKING FEEDBACK */}
+        {currentTab === "Speaking Feedback" && (
+          <div className="mt-5">
+            <SectionTitle
+              title="Speaking feedback"
+              subtitle="Band score for each criterion, your transcript with highlights and how to sound stronger."
+            />
+            <FeedbackSection
+              feedback={feedbackData}
+              loading={feedbackLoading}
+              error={feedbackError}
+              section="Speaking"
+            />
           </div>
         )}
 
         {/* STATUS */}
-        {activeTab === "Status" && (
+        {currentTab === "Status" && (
           <div className="mt-5">
             <SectionTitle
               title="Evaluation status"
@@ -1652,6 +1996,7 @@ export default function ResultPageModal({
               loading={statusLoading}
               error={statusError}
               isPolling={isPolling}
+              visibleSkills={visibleSkills}
             />
           </div>
         )}
